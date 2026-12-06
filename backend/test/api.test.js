@@ -174,3 +174,39 @@ test('responses carry a content security policy and are not framable', async () 
   assert.match(res.headers.get('content-security-policy'), /default-src 'self'/)
   assert.match(res.headers.get('content-security-policy'), /frame-ancestors 'none'/)
 })
+
+test('changing only the name keeps the password working', async () => {
+  const token = await register('carol')
+  const email = `carol-${DB_NAME}@example.com`
+  assert.equal((await api('/users/profile', { method: 'PUT', token, body: { name: 'Carol Two' } })).status, 200)
+  assert.equal((await api('/users/login', { method: 'POST', body: { email, password: 'Test#pass1' } })).status, 200)
+})
+
+test('login refuses query operators instead of an email', async () => {
+  for (const email of [{ $ne: null }, { $regex: '^alice' }]) {
+    const r = await api('/users/login', { method: 'POST', body: { email, password: 'Test#pass1' } })
+    assert.notEqual(r.status, 200, JSON.stringify(email))
+    assert.equal(r.data.token, undefined)
+  }
+})
+
+test('a review rating must be a whole number from 1 to 5', async () => {
+  const p = products[1]._id
+  for (const rating of [1000, 0, -3, 2.5]) {
+    const r = await api(`/products/${p}/reviews`, { method: 'POST', token: alice, body: { rating, comment: 'x' } })
+    assert.equal(r.status, 400, String(rating))
+  }
+  assert.equal((await api(`/products/${p}/reviews`, { method: 'POST', token: alice, body: { rating: 5, comment: 'great' } })).status, 201)
+})
+
+test('search treats the keyword as text, not a pattern', async () => {
+  const r = await api('/products?keyword=' + encodeURIComponent('('))
+  assert.equal(r.status, 200)
+  for (const x of r.data.products) assert.ok(x.name.includes('('))
+})
+
+test('admin user list does not include password hashes', async () => {
+  const users = (await api('/users', { token: bob })).data
+  assert.ok(users.length > 0)
+  for (const u of users) assert.equal(u.password, undefined)
+})

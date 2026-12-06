@@ -8,10 +8,12 @@ const getProducts = asyncHandler(async (req, res) => {
   const pageSize = 10
   const page = Number(req.query.pageNumber) || 1
 
-  const keyword = req.query.keyword
+  // Escaped: the keyword is text to find, not a pattern.
+  const text = String(req.query.keyword || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const keyword = text
     ? {
         name: {
-          $regex: req.query.keyword,
+          $regex: text,
           $options: 'i',
         },
       }
@@ -111,7 +113,16 @@ const updateProduct = asyncHandler(async (req, res) => {
 // @route   POST /api/products/:id/reviews
 // @access  Private
 const createProductReview = asyncHandler(async (req, res) => {
-  const { rating, comment } = req.body
+  const { comment } = req.body
+  const rating = Number(req.body.rating)
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    res.status(400)
+    throw new Error('Rating must be a whole number from 1 to 5')
+  }
+  if (typeof comment !== 'string' || !comment.trim() || comment.length > 2000) {
+    res.status(400)
+    throw new Error('Comment is required (up to 2000 characters)')
+  }
 
   const product = await Product.findById(req.params.id)
 
@@ -127,7 +138,7 @@ const createProductReview = asyncHandler(async (req, res) => {
 
     const review = {
       name: req.user.name,
-      rating: Number(rating),
+      rating,
       comment,
       user: req.user._id,
     }
