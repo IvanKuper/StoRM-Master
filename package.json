@@ -5,6 +5,7 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+    "test:e2e": "playwright test",
     "test": "node --test backend/utils/prices.test.js backend/utils/sampleProducts.test.js backend/test/api.test.js",
     "start": "node backend/server",
     "build": "npm ci --prefix frontend && NODE_OPTIONS=--openssl-legacy-provider npm run build --prefix frontend",
@@ -32,6 +33,7 @@
     "multer": "^2.5.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "concurrently": "^5.3.0",
     "nodemon": "^2.0.4"
   },
