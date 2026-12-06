@@ -33,8 +33,9 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 if (process.env.NODE_ENV === 'production') {
-  // One proxy (the host's load balancer) in front, so the rate limit sees real client IPs.
-  app.set('trust proxy', 1)
+  // Two proxies in front (Cloudflare, then Render's load balancer); with 1 the rate limit saw
+  // Cloudflare's changing address instead of the visitor's.
+  app.set('trust proxy', 2)
 }
 
 // Scripts: our own bundle, the PayPal SDK, and the build's small inline snippet (allowed by its hash, so the policy survives a rebuild).
