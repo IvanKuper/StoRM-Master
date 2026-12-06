@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "concurrently": "^5.3.0",
-    "nodemon": "^2.0.4"
+    "nodemon": "^3.1.14"
   },
   "engines": {
     "node": "22.x"
