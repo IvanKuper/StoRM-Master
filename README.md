@@ -9,6 +9,12 @@ The look of the store is inspired by the Real Madrid official store.
 
 ![Product page](docs/product.png)
 
+## Stack
+
+- **Front end** (`frontend`): React 16, Redux + Redux Thunk, React Router, React Bootstrap, PayPal buttons.
+- **Back end** (`backend`): Node 22, Express, MongoDB (Mongoose), JWT auth, bcrypt, Helmet, rate limiting, Multer image upload.
+- **Hosting**: one Render web service serves the API and the built front end; database on MongoDB Atlas.
+
 ## Features
 
 - Full featured shopping cart
@@ -29,7 +35,7 @@ The look of the store is inspired by the Real Madrid official store.
 
 ### Env Variables
 
-Create a .env file in then root and add the following
+Create a `.env` file in the project root:
 
 ```
 NODE_ENV = development
@@ -79,7 +85,7 @@ Both commands wipe all users, products and orders. With `NODE_ENV=production` th
 
 Product photos are public domain / CC0 from Wikimedia Commons: Ball soccer 1990s1, Basketball through hoop, Closeup of a tennis ball (2), Nanoldsquash2, Black boxing gloves, Pair of 8kg dumbbells (Unsplash), Yoga mats.
 
-### Deploy (Railway)
+### Deploy (Render)
 
 `npm run build` installs and builds the front end; `npm start` serves the API and the build. Set `NODE_ENV=production`, `MONGO_URI`, `JWT_SECRET`, `PAYPAL_CLIENT_ID`, `PAYPAL_APP_SECRET` and `PAYPAL_API_URL` on the service.
 
@@ -92,5 +98,3 @@ NODE_OPTIONS=--openssl-legacy-provider npm run dev
 ```
 
 On Windows PowerShell, set it first: `$env:NODE_OPTIONS="--openssl-legacy-provider"`.
-
-The production build also prints one lint warning: the `target="_blank"` link in `frontend/src/components/Footer.js` has no `rel="noopener noreferrer"`. Fix it before a production deploy.
