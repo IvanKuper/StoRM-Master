@@ -2,11 +2,21 @@ import asyncHandler from 'express-async-handler'
 import generateToken from '../utils/generateToken.js'
 import User from '../models/userModel.js'
 
+// Only plain strings reach the query, so {"$ne": null} cannot stand in for an email.
+const credentials = (req, res) => {
+  const { email, password } = req.body || {}
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    res.status(400)
+    throw new Error('Email and password are required')
+  }
+  return { email, password }
+}
+
 // @desc    Auth user & get token
 // @route   POST /api/users/login
 // @access  Public
 const authUser = asyncHandler(async (req, res) => {
-  const { email, password } = req.body
+  const { email, password } = credentials(req, res)
 
   const user = await User.findOne({ email })
 
@@ -28,7 +38,12 @@ const authUser = asyncHandler(async (req, res) => {
 // @route   POST /api/users
 // @access  Public
 const registerUser = asyncHandler(async (req, res) => {
-  const { name, email, password } = req.body
+  const { email, password } = credentials(req, res)
+  const { name } = req.body
+  if (typeof name !== 'string' || !name.trim()) {
+    res.status(400)
+    throw new Error('Name is required')
+  }
 
   const userExists = await User.findOne({ email })
 
@@ -108,7 +123,7 @@ const updateUserProfile = asyncHandler(async (req, res) => {
 // @route   GET /api/users
 // @access  Private/Admin
 const getUsers = asyncHandler(async (req, res) => {
-  const users = await User.find({})
+  const users = await User.find({}).select('-password')
   res.json(users)
 })
 
