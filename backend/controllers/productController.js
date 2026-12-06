@@ -6,7 +6,7 @@ import Product from '../models/productModel.js'
 // @access  Public
 const getProducts = asyncHandler(async (req, res) => {
   const pageSize = 10
-  const page = Number(req.query.pageNumber) || 1
+  const page = Math.max(1, Math.floor(Number(req.query.pageNumber)) || 1)
 
   // Escaped: the keyword is text to find, not a pattern.
   const text = String(req.query.keyword || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -113,13 +113,15 @@ const updateProduct = asyncHandler(async (req, res) => {
 // @route   POST /api/products/:id/reviews
 // @access  Private
 const createProductReview = asyncHandler(async (req, res) => {
-  const { comment } = req.body
-  const rating = Number(req.body.rating)
+  const raw = req.body.rating
+  // A number or a digit string from the form select; not true, [5] or '0x3'.
+  const rating = typeof raw === 'number' || (typeof raw === 'string' && /^[1-5]$/.test(raw)) ? Number(raw) : NaN
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
     res.status(400)
     throw new Error('Rating must be a whole number from 1 to 5')
   }
-  if (typeof comment !== 'string' || !comment.trim() || comment.length > 2000) {
+  const comment = typeof req.body.comment === 'string' ? req.body.comment.trim() : ''
+  if (!comment || comment.length > 2000) {
     res.status(400)
     throw new Error('Comment is required (up to 2000 characters)')
   }

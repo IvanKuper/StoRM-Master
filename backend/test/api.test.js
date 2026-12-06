@@ -192,7 +192,7 @@ test('login refuses query operators instead of an email', async () => {
 
 test('a review rating must be a whole number from 1 to 5', async () => {
   const p = products[1]._id
-  for (const rating of [1000, 0, -3, 2.5]) {
+  for (const rating of [1000, 0, -3, 2.5, true, ['5'], '0x3']) {
     const r = await api(`/products/${p}/reviews`, { method: 'POST', token: alice, body: { rating, comment: 'x' } })
     assert.equal(r.status, 400, String(rating))
   }
@@ -203,6 +203,8 @@ test('search treats the keyword as text, not a pattern', async () => {
   const r = await api('/products?keyword=' + encodeURIComponent('('))
   assert.equal(r.status, 200)
   for (const x of r.data.products) assert.ok(x.name.includes('('))
+  assert.equal((await api('/products?keyword=' + encodeURIComponent('.*'))).data.products.length, 0)
+  assert.equal((await api('/products?pageNumber=-5')).status, 200)
 })
 
 test('admin user list does not include password hashes', async () => {
