@@ -212,3 +212,16 @@ test('admin user list does not include password hashes', async () => {
   assert.ok(users.length > 0)
   for (const u of users) assert.equal(u.password, undefined)
 })
+
+test('login limit counts the visitor three hops back, not the changing proxy addresses', async () => {
+  const statuses = []
+  for (let i = 0; i < 11; i++) {
+    const res = await fetch(BASE + '/users/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `192.0.2.${i}, 203.0.113.70, 198.51.100.${i}, 10.0.0.${i}` },
+      body: JSON.stringify({ email: 'nobody@example.com', password: 'wrong' }),
+    })
+    statuses.push(res.status)
+  }
+  assert.deepEqual(statuses, [...Array(10).fill(401), 429])
+})

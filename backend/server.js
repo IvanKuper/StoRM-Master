@@ -32,11 +32,11 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'))
 }
 
-if (process.env.NODE_ENV === 'production') {
-  // Two proxies in front (Cloudflare, then Render's load balancer); with 1 the rate limit saw
-  // Cloudflare's changing address instead of the visitor's.
-  app.set('trust proxy', 2)
-}
+// On Render (seen in the request log): visitor -> Cloudflare -> Render load balancer -> local
+// proxy -> app, so the visitor is three hops back. With 1 every visitor looked like the load
+// balancer (one shared counter); with 2 like Cloudflare (a new counter almost every request).
+// Without proxies (local, tests) a request has no such header and the socket address is used.
+app.set('trust proxy', 3)
 
 // Scripts: our own bundle, the PayPal SDK, and the build's small inline snippet (allowed by its hash, so the policy survives a rebuild).
 const inlineScriptHashes = () => {
