@@ -141,6 +141,39 @@ test('demo payment pays once', async () => {
   assert.equal((await pay({ demo: true })).status, 400)
 })
 
+const stockOf = async (id) => (await api(`/products/${id}`)).data.countInStock
+
+test('an order takes its items out of stock', async () => {
+  const p = byName('Yoga')
+  const before = await stockOf(p._id)
+  assert.equal((await order([{ product: p._id, qty: 2 }, { product: p._id, qty: 1 }])).status, 201)
+  assert.equal(await stockOf(p._id), before - 3)
+})
+
+test('buyers racing for the last item: one gets it, the others change no stock', async () => {
+  const plenty = byName('Yoga')
+  const last = byName('Gloves')
+  const left = await stockOf(last._id)
+  if (left > 1) assert.equal((await order([{ product: last._id, qty: left - 1 }])).status, 201)
+  const before = await stockOf(plenty._id)
+  const results = await Promise.all(
+    Array.from({ length: 10 }, (_, i) =>
+      order([{ product: plenty._id, qty: 1 }, { product: last._id, qty: 1 }], i % 2 ? alice : bob)
+    )
+  )
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, ...Array(9).fill(400)])
+  assert.equal(await stockOf(last._id), 0)
+  assert.equal(await stockOf(plenty._id), before - 1)
+})
+
+test('an order that cannot be saved leaves the stock as it was', async () => {
+  const p = byName('Yoga')
+  const before = await stockOf(p._id)
+  const r = await api('/orders', { method: 'POST', token: alice, body: { orderItems: [{ product: p._id, qty: 1 }] } })
+  assert.notEqual(r.status, 201)
+  assert.equal(await stockOf(p._id), before)
+})
+
 test('admin-only routes refuse a normal user', async () => {
   assert.equal((await api('/orders', { token: alice })).status, 401)
   assert.equal((await api('/users', { token: alice })).status, 401)

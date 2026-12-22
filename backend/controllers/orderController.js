@@ -71,7 +71,34 @@ const addOrderItems = asyncHandler(async (req, res) => {
     totalPrice,
   })
 
-  const createdOrder = await order.save()
+  // A bad address or payment method is refused before any stock is taken.
+  await order.validate()
+
+  // The check and the decrement are one update, so two buyers of the last item cannot both pass.
+  // shortcut: undone by hand, a server crash in between keeps the stock taken; use a transaction once every database is a replica set.
+  const taken = []
+  let createdOrder
+  try {
+    for (const [id, qty] of Object.entries(totalQty)) {
+      const product = await Product.findOneAndUpdate(
+        { _id: id, countInStock: { $gte: qty } },
+        { $inc: { countInStock: -qty } }
+      )
+      if (!product) {
+        res.status(400)
+        throw new Error('Not enough items in stock')
+      }
+      taken.push([id, qty])
+    }
+    createdOrder = await order.save()
+  } catch (error) {
+    for (const [id, qty] of taken) {
+      await Product.updateOne({ _id: id }, { $inc: { countInStock: qty } }).catch(
+        (e) => console.error(`Stock not returned: ${id} x${qty}: ${e.message}`)
+      )
+    }
+    throw error
+  }
 
   res.status(201).json(createdOrder)
 })
