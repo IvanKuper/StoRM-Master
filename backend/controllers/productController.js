@@ -21,6 +21,7 @@ const getProducts = asyncHandler(async (req, res) => {
 
   const count = await Product.countDocuments({ ...keyword })
   const products = await Product.find({ ...keyword })
+    .sort({ _id: 1 }) // without an order, pages may repeat or skip products
     .limit(pageSize)
     .skip(pageSize * (page - 1))
 
@@ -99,7 +100,8 @@ const updateProduct = asyncHandler(async (req, res) => {
     product.image = image
     product.brand = brand
     product.category = category
-    product.countInStock = countInStock
+    // Left out when the admin did not change it, so sales made meanwhile are not undone.
+    if (countInStock !== undefined) product.countInStock = countInStock
 
     const updatedProduct = await product.save()
     res.json(updatedProduct)

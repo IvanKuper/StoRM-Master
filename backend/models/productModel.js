@@ -58,11 +58,14 @@ const productSchema = mongoose.Schema(
       type: Number,
       required: true,
       default: 0,
+      min: [0, 'Price cannot be negative'],
     },
     countInStock: {
       type: Number,
       required: true,
       default: 0,
+      min: [0, 'Stock cannot be negative'],
+      validate: [Number.isInteger, 'Stock must be a whole number'],
     },
   },
   {

@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import http from 'node:http'
+import { rm } from 'node:fs/promises'
 import mongoose from 'mongoose'
 
 const MONGO_URI = process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017'
@@ -12,12 +13,13 @@ const PORT = 5600 + (process.pid % 300)
 const BASE = `http://127.0.0.1:${PORT}/api`
 
 let server
-const api = async (path, { method = 'GET', body, token, base = BASE } = {}) => {
+const api = async (path, { method = 'GET', body, token, headers, base = BASE } = {}) => {
   const res = await fetch(base + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(token && { Authorization: `Bearer ${token}` }),
+      ...headers,
     },
     body: body && JSON.stringify(body),
   })
@@ -31,10 +33,13 @@ const api = async (path, { method = 'GET', body, token, base = BASE } = {}) => {
   return { status: res.status, data }
 }
 
+// Another visitor address each time, so the tests do not use up the limit of 10 sign-ups.
+let visitor = 0
 const register = async (name) =>
   (
     await api('/users', {
       method: 'POST',
+      headers: { 'X-Forwarded-For': `198.18.0.${++visitor}` },
       body: { name, email: `${name}-${DB_NAME}@example.com`, password: 'Test#pass1' },
     })
   ).data.token
@@ -279,6 +284,8 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     const paid = await pay(first._id, 'GOOD')
     assert.equal(paid.status, 200)
     assert.equal(paid.data.isPaid, true)
+    // The first answer may get lost on the way; asking again about the same payment is fine.
+    assert.equal((await pay(first._id, 'GOOD')).status, 200)
     // Even when PayPal would name the second order, a used payment is refused.
     payment('GOOD', { orderId: second._id })
     const again = await pay(second._id, 'GOOD')
@@ -361,6 +368,134 @@ test('admin user list does not include password hashes', async () => {
   const users = (await api('/users', { token: bob })).data
   assert.ok(users.length > 0)
   for (const u of users) assert.equal(u.password, undefined)
+})
+
+// Orders, stock and accounts. Bob is an admin from here on.
+const put = (path, token, body) => api(path, { method: 'PUT', token, body })
+
+test('an order is refused when the total the buyer saw is no longer the price', async () => {
+  const p = byName('Yoga')
+  const before = await stockOf(p._id)
+  const body = {
+    orderItems: [{ product: p._id, qty: 1 }],
+    shippingAddress: { address: 'Test 1', city: 'Haifa', postalCode: '1', country: 'IL' },
+    paymentMethod: 'PayPal',
+  }
+  const send = (totalPrice) => api('/orders', { method: 'POST', token: alice, body: { ...body, totalPrice } })
+  assert.equal((await send('1.00')).status, 409)
+  assert.equal(await stockOf(p._id), before)
+  // 24.99 items, 10 shipping, 3.75 tax
+  assert.equal((await send('38.74')).status, 201)
+})
+
+test('an unpaid order cannot be marked as delivered', async () => {
+  const mine = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
+  assert.equal((await put(`/orders/${mine._id}/deliver`, bob)).status, 400)
+  await put(`/orders/${mine._id}/pay`, alice, { demo: true })
+  const done = await put(`/orders/${mine._id}/deliver`, bob)
+  assert.equal(done.status, 200)
+  assert.equal(done.data.isDelivered, true)
+})
+
+test('a product cannot get a negative price or a broken stock count', async () => {
+  const p = (await api(`/products/${byName('Yoga')._id}`)).data
+  for (const bad of [{ price: -5 }, { countInStock: -1 }, { countInStock: 1.5 }]) {
+    assert.equal((await put(`/products/${p._id}`, bob, { ...p, ...bad })).status, 400, JSON.stringify(bad))
+  }
+})
+
+test('saving a product without a stock count keeps the stock buyers left', async () => {
+  const { countInStock, ...p } = (await api(`/products/${byName('Yoga')._id}`)).data
+  assert.equal((await order([{ product: p._id, qty: 1 }])).status, 201)
+  assert.equal((await put(`/products/${p._id}`, bob, p)).status, 200)
+  assert.equal(await stockOf(p._id), countInStock - 1)
+  assert.equal((await put(`/products/${p._id}`, bob, { ...p, countInStock })).status, 200)
+  assert.equal(await stockOf(p._id), countInStock)
+})
+
+test('an admin cannot delete their own account or drop their own admin rights', async () => {
+  const me = (await api('/users/profile', { token: bob })).data
+  assert.equal((await api(`/users/${me._id}`, { method: 'DELETE', token: bob })).status, 400)
+  assert.equal((await put(`/users/${me._id}`, bob, { isAdmin: false })).status, 400)
+  assert.equal((await put(`/users/${me._id}`, bob, { name: 'Bob', isAdmin: true })).status, 200)
+  assert.equal((await api('/users', { token: bob })).status, 200)
+})
+
+test('an email that belongs to someone else is refused with a plain message', async () => {
+  const taken = await put('/users/profile', alice, { email: `bob-${DB_NAME}@example.com` })
+  assert.equal(taken.status, 400)
+  assert.equal(taken.data.message, 'This email is already in use')
+})
+
+test('capital letters in an email are the same account, and old mixed-case accounts still sign in', async () => {
+  const login = (email) => api('/users/login', { method: 'POST', body: { email, password: 'Test#pass1' } })
+  const join = (email) => api('/users', { method: 'POST', body: { name: 'Dana', email, password: 'Test#pass1' } })
+  assert.equal((await join(` Dana-${DB_NAME}@Example.com `)).data.email, `dana-${DB_NAME}@example.com`)
+  assert.equal((await login(`DANA-${DB_NAME}@example.com`)).status, 200)
+  assert.equal((await join(`dAnA-${DB_NAME}@example.com`)).status, 400)
+  // Stored before emails were lowercased
+  await mongoose.connect(MONGO_URI, { dbName: DB_NAME })
+  await mongoose.connection.db
+    .collection('users')
+    .updateOne({ email: `dana-${DB_NAME}@example.com` }, { $set: { email: `Dana-${DB_NAME}@example.com` } })
+  await mongoose.disconnect()
+  assert.equal((await login(`Dana-${DB_NAME}@example.com`)).status, 200)
+  assert.equal((await join(`dana-${DB_NAME}@example.com`)).status, 400)
+})
+
+test('sign-up and a password change need a real email and 8 characters', async () => {
+  const join = (email, password) => api('/users', { method: 'POST', body: { name: 'Eve', email, password } })
+  assert.equal((await join(`eve-${DB_NAME}@example.com`, '1')).status, 400)
+  assert.equal((await join('not-an-email', 'Test#pass1')).status, 400)
+  assert.equal((await put('/users/profile', alice, { password: '1' })).status, 400)
+  assert.equal((await put('/users/profile', alice, { email: 'not-an-email' })).status, 400)
+  assert.equal((await put('/users/profile', alice, { email: { $ne: 1 } })).status, 400)
+})
+
+test('a huge email is refused at once instead of freezing the server', async () => {
+  const start = Date.now()
+  const r = await fetch(`${BASE}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.99' },
+    body: JSON.stringify({ name: 'x', email: '@.'.repeat(1500) + ' x', password: 'Test#pass1' }),
+  })
+  assert.equal(r.status, 400)
+  assert.ok(Date.now() - start < 1000)
+})
+
+test('an old email that would not pass today does not block saving the profile', async () => {
+  const token = await register('frank')
+  await mongoose.connect(MONGO_URI, { dbName: DB_NAME })
+  await mongoose.connection.db
+    .collection('users')
+    .updateOne({ email: `frank-${DB_NAME}@example.com` }, { $set: { email: 'Frank@localhost' } })
+  await mongoose.disconnect()
+  const saved = await put('/users/profile', token, { name: 'Frank Two', email: 'Frank@localhost' })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.data.email, 'Frank@localhost')
+})
+
+test('order lists start with the newest order', async () => {
+  for (const [path, token] of [['/orders', bob], ['/orders/myorders', alice]]) {
+    const dates = (await api(path, { token })).data.map((o) => o.createdAt)
+    assert.ok(dates.length > 1)
+    assert.deepEqual(dates, [...dates].sort().reverse(), path)
+  }
+})
+
+test('an admin can upload a product photo, and only a photo', async () => {
+  const upload = async (name, type) => {
+    const form = new FormData()
+    form.append('image', new Blob(['x'], { type }), name)
+    const res = await fetch(`${BASE}/upload`, { method: 'POST', headers: { Authorization: `Bearer ${bob}` }, body: form })
+    return { status: res.status, text: await res.text() }
+  }
+  const good = await upload('photo.png', 'image/png')
+  assert.equal(good.status, 200, good.text)
+  assert.equal((await fetch(BASE.replace('/api', '') + good.text)).status, 200)
+  await rm(`.${good.text}`)
+  assert.equal((await upload('page.html', 'image/png')).status, 400)
+  assert.equal((await upload('photo.pngx', 'image/png')).status, 400)
 })
 
 test('login limit counts the visitor three hops back, not the changing proxy addresses', async () => {

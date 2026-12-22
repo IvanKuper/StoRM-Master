@@ -16,7 +16,7 @@ const UserListScreen = ({ history }) => {
   const { userInfo } = userLogin
 
   const userDelete = useSelector((state) => state.userDelete)
-  const { success: successDelete } = userDelete
+  const { success: successDelete, error: errorDelete } = userDelete
 
   useEffect(() => {
     if (userInfo && userInfo.isAdmin) {
@@ -35,6 +35,7 @@ const UserListScreen = ({ history }) => {
   return (
     <>
       <h1>Users</h1>
+      {errorDelete && <Message variant='danger'>{errorDelete}</Message>}
       {loading ? (
         <Loader />
       ) : error ? (

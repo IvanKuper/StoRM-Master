@@ -35,7 +35,7 @@ const PlaceOrderScreen = ({ history }) => {
   ).toFixed(2)
 
   const orderCreate = useSelector((state) => state.orderCreate)
-  const { order, success, error } = orderCreate
+  const { order, success, error, loading } = orderCreate
 
   useEffect(() => {
     if (success) {
@@ -105,7 +105,8 @@ const PlaceOrderScreen = ({ history }) => {
                           </Link>
                         </Col>
                         <Col md={4}>
-                          {item.qty} x ${item.price} = ${item.qty * item.price}
+                          {item.qty} x ${item.price} = $
+                          {(item.qty * item.price).toFixed(2)}
                         </Col>
                       </Row>
                     </ListGroup.Item>
@@ -152,7 +153,7 @@ const PlaceOrderScreen = ({ history }) => {
                 <Button
                   type='button'
                   className='btn-block'
-                  disabled={cart.cartItems === 0}
+                  disabled={loading || cart.cartItems.length === 0}
                   onClick={placeOrderHandler}
                 >
                   Place Order

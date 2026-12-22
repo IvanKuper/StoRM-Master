@@ -33,16 +33,21 @@ const ProductScreen = ({ history, match }) => {
     error: errorProductReview,
   } = productReviewCreate
 
+  const productId = match.params.id
+
+  // Always read again: the copy from an earlier visit has an old stock count
+  useEffect(() => {
+    dispatch({ type: PRODUCT_CREATE_REVIEW_RESET })
+    dispatch(listProductDetails(productId))
+  }, [dispatch, productId])
+
   useEffect(() => {
     if (successProductReview) {
       setRating(0)
       setComment('')
+      dispatch(listProductDetails(productId))
     }
-    if (!product._id || product._id !== match.params.id) {
-      dispatch(listProductDetails(match.params.id))
-      dispatch({ type: PRODUCT_CREATE_REVIEW_RESET })
-    }
-  }, [dispatch, match, successProductReview])
+  }, [dispatch, productId, successProductReview])
 
   const addToCartHandler = () => {
     history.push(`/cart/${match.params.id}?qty=${qty}`)
@@ -63,7 +68,7 @@ const ProductScreen = ({ history, match }) => {
       <Link className='btn btn-light my-3' to='/'>
         Go Back
       </Link>
-      {loading ? (
+      {loading && product._id !== productId ? (
         <Loader />
       ) : error ? (
         <Message variant='danger'>{error}</Message>

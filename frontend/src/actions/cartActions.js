@@ -6,9 +6,7 @@ import {
   CART_SAVE_PAYMENT_METHOD,
 } from '../constants/cartConstants'
 
-export const addToCart = (id, qty) => async (dispatch, getState) => {
-  const { data } = await axios.get(`/api/products/${id}`)
-
+const putInCart = (data, qty) => (dispatch, getState) => {
   dispatch({
     type: CART_ADD_ITEM,
     payload: {
@@ -17,12 +15,34 @@ export const addToCart = (id, qty) => async (dispatch, getState) => {
       image: data.image,
       price: data.price,
       countInStock: data.countInStock,
-      qty,
+      // Never more than there is; a sold-out item stays at 1, and ordering it names the item.
+      qty: Math.min(qty, data.countInStock) || 1,
     },
   })
 
   localStorage.setItem('cartItems', JSON.stringify(getState().cart.cartItems))
 }
+
+export const addToCart = (id, qty) => async (dispatch) => {
+  const { data } = await axios.get(`/api/products/${id}`)
+  dispatch(putInCart(data, qty))
+}
+
+// The cart is kept in the browser, so its prices and stock can be days old.
+export const refreshCart = () => (dispatch, getState) =>
+  Promise.all(
+    getState().cart.cartItems.map(async ({ product }) => {
+      try {
+        const { data } = await axios.get(`/api/products/${product}`)
+        // Unless it was removed while the answer was on its way
+        const item = getState().cart.cartItems.find((x) => x.product === product)
+        if (item) dispatch(putInCart(data, item.qty))
+      } catch (error) {
+        // The old line stays; the server checks price and stock again when ordering.
+        console.error(error)
+      }
+    })
+  )
 
 export const removeFromCart = (id) => (dispatch, getState) => {
   dispatch({
