@@ -281,3 +281,20 @@ test('admin user list: a refused delete is explained', async ({ page }) => {
   await page.locator('tr', { hasText: admin.email }).locator('.btn:has(.fa-trash)').click()
   await expect(page.getByText('You cannot delete your own account')).toBeVisible()
 })
+
+test.describe('phone', () => {
+  test.use({ viewport: { width: 375, height: 800 } })
+
+  test('order and admin tables show their buttons without scrolling sideways', async ({ page, request }) => {
+    await newOrder(request, admin)
+    await enter(page, admin)
+    for (const path of ['/profile', '/admin/orderlist', '/admin/productlist', '/admin/userlist']) {
+      await page.goto(path)
+      const last = page.locator('main tbody tr').first().locator('td').last()
+      await expect(last).toBeVisible()
+      const { x, width } = await last.boundingBox()
+      await page.screenshot({ path: `test-results/phone${path.replaceAll('/', '-')}.png` })
+      expect.soft(x + width, `${path} hides its buttons`).toBeLessThanOrEqual(375)
+    }
+  })
+})
