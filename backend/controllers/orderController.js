@@ -79,7 +79,8 @@ const addOrderItems = asyncHandler(async (req, res) => {
   const taken = []
   let createdOrder
   try {
-    for (const [id, qty] of Object.entries(totalQty)) {
+    // Always in the same order, so two carts with the same last items cannot each take one and both fail.
+    for (const [id, qty] of Object.entries(totalQty).sort()) {
       const product = await Product.findOneAndUpdate(
         { _id: id, countInStock: { $gte: qty } },
         { $inc: { countInStock: -qty } }
