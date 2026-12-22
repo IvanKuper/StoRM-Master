@@ -36,22 +36,23 @@ const ProductEditScreen = ({ match, history }) => {
     success: successUpdate,
   } = productUpdate
 
+  // Always read again: the copy from an earlier visit has an old stock count
+  useEffect(() => {
+    dispatch(listProductDetails(productId))
+  }, [dispatch, productId])
+
   useEffect(() => {
     if (successUpdate) {
       dispatch({ type: PRODUCT_UPDATE_RESET })
       history.push('/admin/productlist')
-    } else {
-      if (!product.name || product._id !== productId) {
-        dispatch(listProductDetails(productId))
-      } else {
-        setName(product.name)
-        setPrice(product.price)
-        setImage(product.image)
-        setBrand(product.brand)
-        setCategory(product.category)
-        setCountInStock(product.countInStock)
-        setDescription(product.description)
-      }
+    } else if (product._id === productId) {
+      setName(product.name)
+      setPrice(product.price)
+      setImage(product.image)
+      setBrand(product.brand)
+      setCategory(product.category)
+      setCountInStock(product.countInStock)
+      setDescription(product.description)
     }
   }, [dispatch, history, productId, product, successUpdate])
 
@@ -90,7 +91,8 @@ const ProductEditScreen = ({ match, history }) => {
         brand,
         category,
         description,
-        countInStock,
+        // Only when changed here: buyers may have taken some since this form was opened.
+        ...(Number(countInStock) !== product.countInStock && { countInStock }),
       })
     )
   }
@@ -124,6 +126,8 @@ const ProductEditScreen = ({ match, history }) => {
               <Form.Label>Price</Form.Label>
               <Form.Control
                 type='number'
+                min='0'
+                step='0.01'
                 placeholder='Enter price'
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
@@ -161,6 +165,7 @@ const ProductEditScreen = ({ match, history }) => {
               <Form.Label>Count In Stock</Form.Label>
               <Form.Control
                 type='number'
+                min='0'
                 placeholder='Enter countInStock'
                 value={countInStock}
                 onChange={(e) => setCountInStock(e.target.value)}

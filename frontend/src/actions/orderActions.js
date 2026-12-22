@@ -21,6 +21,7 @@ import {
   ORDER_DELIVER_REQUEST,
 } from '../constants/orderConstants'
 import { logout } from './userActions'
+import { refreshCart } from './cartActions'
 
 export const createOrder = (order) => async (dispatch, getState) => {
   try {
@@ -58,6 +59,8 @@ export const createOrder = (order) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // A changed price or stock: show the buyer what the shop has now.
+    if (error.response) dispatch(refreshCart())
     dispatch({
       type: ORDER_CREATE_FAIL,
       payload: message,

@@ -22,6 +22,8 @@ const OrderScreen = ({ match, history }) => {
   const [sdkReady, setSdkReady] = useState(false)
   const [demoPay, setDemoPay] = useState(false)
   const [payUnavailable, setPayUnavailable] = useState(false)
+  // What PayPal answered: the money is taken, the shop still has to check it
+  const [payment, setPayment] = useState(null)
 
   const dispatch = useDispatch()
 
@@ -29,15 +31,23 @@ const OrderScreen = ({ match, history }) => {
   const { order, loading, error } = orderDetails
 
   const orderPay = useSelector((state) => state.orderPay)
-  const { loading: loadingPay, success: successPay } = orderPay
+  const {
+    loading: loadingPay,
+    success: successPay,
+    error: errorPay,
+  } = orderPay
 
   const orderDeliver = useSelector((state) => state.orderDeliver)
-  const { loading: loadingDeliver, success: successDeliver } = orderDeliver
+  const {
+    loading: loadingDeliver,
+    success: successDeliver,
+    error: errorDeliver,
+  } = orderDeliver
 
   const userLogin = useSelector((state) => state.userLogin)
   const { userInfo } = userLogin
 
-  if (!loading) {
+  if (!loading && order) {
     //   Calculate prices
     const addDecimals = (num) => {
       return (Math.round(num * 100) / 100).toFixed(2)
@@ -50,7 +60,8 @@ const OrderScreen = ({ match, history }) => {
 
   useEffect(() => {
     if (!userInfo) {
-      history.push('/login')
+      history.push(`/login?redirect=order/${orderId}`)
+      return
     }
 
     const addPayPalScript = async () => {
@@ -95,6 +106,7 @@ const OrderScreen = ({ match, history }) => {
     })
 
   const successPaymentHandler = (paymentResult) => {
+    setPayment(paymentResult)
     dispatch(payOrder(orderId, paymentResult))
   }
 
@@ -115,12 +127,15 @@ const OrderScreen = ({ match, history }) => {
             <ListGroup.Item>
               <h2>Shipping</h2>
               <p>
-                <strong>Name: </strong> {order.user.name}
+                <strong>Name: </strong>{' '}
+                {order.user ? order.user.name : 'Deleted user'}
               </p>
-              <p>
-                <strong>Email: </strong>{' '}
-                <a href={`mailto:${order.user.email}`}>{order.user.email}</a>
-              </p>
+              {order.user && (
+                <p>
+                  <strong>Email: </strong>{' '}
+                  <a href={`mailto:${order.user.email}`}>{order.user.email}</a>
+                </p>
+              )}
               <p>
                 <strong>Address:</strong>
                 {order.shippingAddress.address}, {order.shippingAddress.city}{' '}
@@ -172,7 +187,8 @@ const OrderScreen = ({ match, history }) => {
                           </Link>
                         </Col>
                         <Col md={4}>
-                          {item.qty} x ${item.price} = ${item.qty * item.price}
+                          {item.qty} x ${item.price} = $
+                          {(item.qty * item.price).toFixed(2)}
                         </Col>
                       </Row>
                     </ListGroup.Item>
@@ -215,6 +231,7 @@ const OrderScreen = ({ match, history }) => {
               {!order.isPaid && (
                 <ListGroup.Item>
                   {loadingPay && <Loader />}
+                  {errorPay && <Message variant='danger'>{errorPay}</Message>}
                   {demoPay ? (
                     <>
                       <p className='small'>
@@ -229,6 +246,20 @@ const OrderScreen = ({ match, history }) => {
                         }
                       >
                         Pay now (demo)
+                      </Button>
+                    </>
+                  ) : payment ? (
+                    <>
+                      <p className='small'>
+                        PayPal has your payment. Please do not pay again.
+                      </p>
+                      <Button
+                        type='button'
+                        className='btn btn-block'
+                        disabled={loadingPay}
+                        onClick={() => dispatch(payOrder(orderId, payment))}
+                      >
+                        Check the payment again
                       </Button>
                     </>
                   ) : payUnavailable ? (
@@ -247,6 +278,9 @@ const OrderScreen = ({ match, history }) => {
                 </ListGroup.Item>
               )}
               {loadingDeliver && <Loader />}
+              {errorDeliver && (
+                <Message variant='danger'>{errorDeliver}</Message>
+              )}
               {userInfo &&
                 userInfo.isAdmin &&
                 order.isPaid &&

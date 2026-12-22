@@ -9,6 +9,9 @@ node_modules/
 # testing
 /coverage
 
+# product photos uploaded while running locally
+/uploads
+
 # production
 /frontend/build
 

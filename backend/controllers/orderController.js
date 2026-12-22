@@ -60,6 +60,11 @@ const addOrderItems = asyncHandler(async (req, res) => {
   })
 
   const { taxPrice, shippingPrice, totalPrice } = calcPrices(items)
+  // The buyer agreed to the total on the screen; a price that changed since then needs a new yes.
+  if (req.body.totalPrice !== undefined && Number(req.body.totalPrice) !== totalPrice) {
+    res.status(409)
+    throw new Error('A price has changed. Please check the new total and order again')
+  }
 
   const order = new Order({
     orderItems: items,
@@ -223,6 +228,10 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id)
 
   if (order) {
+    if (!order.isPaid) {
+      res.status(400)
+      throw new Error('Order is not paid yet')
+    }
     order.isDelivered = true
     order.deliveredAt = Date.now()
 
@@ -235,11 +244,16 @@ const updateOrderToDelivered = asyncHandler(async (req, res) => {
   }
 })
 
+// What the order tables show; the items and address stay in the database.
+const LIST_FIELDS = 'user createdAt totalPrice isPaid paidAt isDelivered deliveredAt'
+
 // @desc    Get logged in user orders
 // @route   GET /api/orders/myorders
 // @access  Private
 const getMyOrders = asyncHandler(async (req, res) => {
   const orders = await Order.find({ user: req.user._id })
+    .select(LIST_FIELDS)
+    .sort({ createdAt: -1 })
   res.json(orders)
 })
 
@@ -247,7 +261,10 @@ const getMyOrders = asyncHandler(async (req, res) => {
 // @route   GET /api/orders
 // @access  Private/Admin
 const getOrders = asyncHandler(async (req, res) => {
-  const orders = await Order.find({}).populate('user', 'id name')
+  const orders = await Order.find({})
+    .select(LIST_FIELDS)
+    .sort({ createdAt: -1 })
+    .populate('user', 'id name')
   res.json(orders)
 })
 

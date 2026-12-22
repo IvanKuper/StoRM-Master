@@ -20,7 +20,8 @@ const LoginScreen = ({ location, history }) => {
 
   useEffect(() => {
     if (userInfo) {
-      history.push(redirect);
+      // replace: Back must not return to this page, which would send the visitor forward again
+      history.replace(redirect);
     }
   }, [history, userInfo, redirect]);
 
