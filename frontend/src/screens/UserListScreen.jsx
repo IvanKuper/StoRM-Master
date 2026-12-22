@@ -61,14 +61,18 @@ const UserListScreen = ({ history }) => {
                 </td>
                 <td>
                   {user.isAdmin ? (
-                    <i className='fas fa-check' style={{ color: 'green' }}></i>
+                    <i role='img' aria-label='Yes' className='fas fa-check' style={{ color: 'green' }}></i>
                   ) : (
-                    <i className='fas fa-times' style={{ color: 'red' }}></i>
+                    <i role='img' aria-label='No' className='fas fa-times' style={{ color: 'red' }}></i>
                   )}
                 </td>
                 <td>
                   <LinkContainer to={`/admin/user/${user._id}/edit`}>
-                    <Button variant='light' className='btn-sm'>
+                    <Button
+                      variant='light'
+                      className='btn-sm'
+                      aria-label={`Edit ${user.name}`}
+                    >
                       <i className='fas fa-edit'></i>
                     </Button>
                   </LinkContainer>
@@ -76,6 +80,7 @@ const UserListScreen = ({ history }) => {
                     variant='danger'
                     className='btn-sm'
                     onClick={() => deleteHandler(user._id)}
+                      aria-label={`Delete ${user.name}`}
                   >
                     <i className='fas fa-trash'></i>
                   </Button>

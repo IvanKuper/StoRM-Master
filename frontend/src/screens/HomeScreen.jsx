@@ -10,10 +10,12 @@ import ProductCarousel from '../components/ProductCarousel'
 import Meta from '../components/Meta'
 import { listProducts } from '../actions/productActions'
 
-const HomeScreen = ({ match }) => {
-  const keyword = match.params.keyword
+const HomeScreen = ({ match, location }) => {
+  // In the query, because a path breaks on names with / or %
+  const query = new URLSearchParams(location.search)
+  const keyword = query.get('q') || match.params.keyword
 
-  const pageNumber = match.params.pageNumber || 1
+  const pageNumber = query.get('page') || match.params.pageNumber || 1
 
   const dispatch = useDispatch()
 
@@ -34,11 +36,13 @@ const HomeScreen = ({ match }) => {
           Go Back
         </Link>
       )}
-      <h1>Latest Products</h1>
+      <h1>{keyword ? 'Search Results' : 'Latest Products'}</h1>
       {loading ? (
         <Loader />
       ) : error ? (
         <Message variant='danger'>{error}</Message>
+      ) : keyword && products.length === 0 ? (
+        <Message>No products match "{keyword}"</Message>
       ) : (
         <>
           <Row>

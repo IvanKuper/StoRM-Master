@@ -109,6 +109,11 @@ const __dirname = path.resolve()
 app.use('/uploads', express.static(path.join(__dirname, '/uploads')))
 
 if (process.env.NODE_ENV === 'production') {
+  // The build names these files by their content, so a browser may keep them for good.
+  app.use(
+    '/assets',
+    express.static(path.join(__dirname, '/frontend/build/assets'), { immutable: true, maxAge: '1y' })
+  )
   app.use(express.static(path.join(__dirname, '/frontend/build')))
 
   app.get('*', (req, res) =>

@@ -44,7 +44,7 @@ test('searching narrows the list; a search with no match says so', async ({ page
   await page.goto('/')
   await page.getByPlaceholder('Search Products...').fill('basketball')
   await page.getByRole('button', { name: 'Search' }).click()
-  await expect(page).toHaveURL(/search\/basketball/)
+  await expect(page).toHaveURL(/search\?q=basketball/)
   await expect(page.getByText('Indoor/Outdoor Basketball').first()).toBeVisible()
   await expect(page.getByText('Match Soccer Ball')).toHaveCount(0)
 
@@ -153,6 +153,7 @@ test('the profile page lists the finished order', async ({ page }) => {
   await page.getByPlaceholder('Enter email').fill(shopper.email)
   await page.getByPlaceholder('Enter password').fill(shopper.password)
   await page.getByRole('button', { name: 'Sign In' }).click()
+  await expect(page.getByText(shopper.name, { exact: true })).toBeVisible() // signed in
   await page.goto('/profile')
   await expect(page.getByRole('heading', { name: 'My Orders' })).toBeVisible()
   await expect(page.locator('table tbody tr')).toHaveCount(1)

@@ -40,7 +40,7 @@ const Footer = () => {
             </p>
             <div className="copyright-text">
               <p>
-                Developed By:
+                Developed By:{" "}
                 <a
                   className="link"
                   href="https://ivankuper.github.io/"
@@ -49,7 +49,7 @@ const Footer = () => {
                 >
                   Ivan Kuper
                 </a>
-                , All Right Reserved {new Date().getFullYear()}.
+                , All Rights Reserved {new Date().getFullYear()}.
               </p>
             </div>
           </Col>

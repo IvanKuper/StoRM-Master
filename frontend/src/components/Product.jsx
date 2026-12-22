@@ -29,7 +29,7 @@ const Product = ({ product }) => {
         <Card.Text as='div'>
           <Rating
             value={reviewCount ? product.rating : 0}
-            text={reviewCount ? `${reviewCount} reviews` : 'No reviews yet'}
+            text={reviewCount ? `${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'}` : 'No reviews yet'}
           />
         </Card.Text>
 
