@@ -13,12 +13,13 @@ const PORT = 5600 + (process.pid % 300)
 const BASE = `http://127.0.0.1:${PORT}/api`
 
 let server
-const api = async (path, { method = 'GET', body, token, base = BASE } = {}) => {
+const api = async (path, { method = 'GET', body, token, headers, base = BASE } = {}) => {
   const res = await fetch(base + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(token && { Authorization: `Bearer ${token}` }),
+      ...headers,
     },
     body: body && JSON.stringify(body),
   })
@@ -32,10 +33,13 @@ const api = async (path, { method = 'GET', body, token, base = BASE } = {}) => {
   return { status: res.status, data }
 }
 
+// Another visitor address each time, so the tests do not use up the limit of 10 sign-ups.
+let visitor = 0
 const register = async (name) =>
   (
     await api('/users', {
       method: 'POST',
+      headers: { 'X-Forwarded-For': `198.18.0.${++visitor}` },
       body: { name, email: `${name}-${DB_NAME}@example.com`, password: 'Test#pass1' },
     })
   ).data.token
@@ -280,6 +284,8 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     const paid = await pay(first._id, 'GOOD')
     assert.equal(paid.status, 200)
     assert.equal(paid.data.isPaid, true)
+    // The first answer may get lost on the way; asking again about the same payment is fine.
+    assert.equal((await pay(first._id, 'GOOD')).status, 200)
     // Even when PayPal would name the second order, a used payment is refused.
     payment('GOOD', { orderId: second._id })
     const again = await pay(second._id, 'GOOD')
@@ -434,7 +440,7 @@ test('capital letters in an email are the same account, and old mixed-case accou
     .updateOne({ email: `dana-${DB_NAME}@example.com` }, { $set: { email: `Dana-${DB_NAME}@example.com` } })
   await mongoose.disconnect()
   assert.equal((await login(`Dana-${DB_NAME}@example.com`)).status, 200)
-  assert.equal((await join(`Dana-${DB_NAME}@example.com`)).status, 400)
+  assert.equal((await join(`dana-${DB_NAME}@example.com`)).status, 400)
 })
 
 test('sign-up and a password change need a real email and 8 characters', async () => {
@@ -444,6 +450,29 @@ test('sign-up and a password change need a real email and 8 characters', async (
   assert.equal((await put('/users/profile', alice, { password: '1' })).status, 400)
   assert.equal((await put('/users/profile', alice, { email: 'not-an-email' })).status, 400)
   assert.equal((await put('/users/profile', alice, { email: { $ne: 1 } })).status, 400)
+})
+
+test('a huge email is refused at once instead of freezing the server', async () => {
+  const start = Date.now()
+  const r = await fetch(`${BASE}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.99' },
+    body: JSON.stringify({ name: 'x', email: '@.'.repeat(1500) + ' x', password: 'Test#pass1' }),
+  })
+  assert.equal(r.status, 400)
+  assert.ok(Date.now() - start < 1000)
+})
+
+test('an old email that would not pass today does not block saving the profile', async () => {
+  const token = await register('frank')
+  await mongoose.connect(MONGO_URI, { dbName: DB_NAME })
+  await mongoose.connection.db
+    .collection('users')
+    .updateOne({ email: `frank-${DB_NAME}@example.com` }, { $set: { email: 'Frank@localhost' } })
+  await mongoose.disconnect()
+  const saved = await put('/users/profile', token, { name: 'Frank Two', email: 'Frank@localhost' })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.data.email, 'Frank@localhost')
 })
 
 test('order lists start with the newest order', async () => {

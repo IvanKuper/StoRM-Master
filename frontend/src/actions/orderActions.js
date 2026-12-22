@@ -60,7 +60,7 @@ export const createOrder = (order) => async (dispatch, getState) => {
       dispatch(logout())
     }
     // A changed price or stock: show the buyer what the shop has now.
-    if (error.response) dispatch(refreshCart())
+    if (error.response && error.response.status !== 401) dispatch(refreshCart())
     dispatch({
       type: ORDER_CREATE_FAIL,
       payload: message,

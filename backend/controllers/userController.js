@@ -12,12 +12,19 @@ const credentials = (req, res) => {
   return { email: email.trim(), password }
 }
 
-// Emails are stored in lower case; accounts made before that keep their exact spelling.
+// Emails are stored in lower case, but older accounts may have capitals: exact spelling first, then any.
+// shortcut: the second search reads all users; add an index with this collation when there are thousands.
 const findByEmail = async (email) =>
-  (await User.findOne({ email })) || User.findOne({ email: email.toLowerCase() })
+  (await User.findOne({ email })) ||
+  User.findOne({ email }).collation({ locale: 'en', strength: 2 })
 
 const validEmail = (email, res) => {
-  if (typeof email !== 'string' || !/^\S+@\S+\.\S+$/.test(email.trim())) {
+  // The length comes first: the pattern is slow on a huge text.
+  if (
+    typeof email !== 'string' ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  ) {
     res.status(400)
     throw new Error('Enter a valid email address')
   }
@@ -122,7 +129,10 @@ const updateUserProfile = asyncHandler(async (req, res) => {
 
   if (user) {
     user.name = req.body.name || user.name
-    if (req.body.email) user.email = validEmail(req.body.email, res)
+    // The forms always send the email; one that was not changed is left as it is.
+    if (req.body.email && req.body.email !== user.email) {
+      user.email = validEmail(req.body.email, res)
+    }
     if (req.body.password) user.password = validPassword(req.body.password, res)
 
     const updatedUser = await user.save()
@@ -189,7 +199,10 @@ const updateUser = asyncHandler(async (req, res) => {
 
   if (user) {
     user.name = req.body.name || user.name
-    if (req.body.email) user.email = validEmail(req.body.email, res)
+    // The forms always send the email; one that was not changed is left as it is.
+    if (req.body.email && req.body.email !== user.email) {
+      user.email = validEmail(req.body.email, res)
+    }
     if (user._id.equals(req.user._id) && req.body.isAdmin !== true) {
       res.status(400)
       throw new Error('You cannot remove your own admin rights')

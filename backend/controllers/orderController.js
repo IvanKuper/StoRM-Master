@@ -144,6 +144,10 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
     throw new Error('Order not found')
   }
   if (order.isPaid) {
+    // The buyer asks again because the first answer got lost
+    if (req.body?.id && req.body.id === order.paymentResult.id) {
+      return res.json(order)
+    }
     res.status(400)
     throw new Error('Order already paid')
   }
@@ -204,7 +208,7 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
       paidAt: Date.now(),
       paymentResult,
     },
-    { new: true }
+    { returnDocument: 'after' }
     )
   } catch (error) {
     if (error.code === 11000) {

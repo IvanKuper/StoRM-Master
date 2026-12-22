@@ -23,7 +23,11 @@ const OrderScreen = ({ match, history }) => {
   const [demoPay, setDemoPay] = useState(false)
   const [payUnavailable, setPayUnavailable] = useState(false)
   // What PayPal answered: the money is taken, the shop still has to check it
-  const [payment, setPayment] = useState(null)
+  // (kept in the browser, so that a reload does not offer to pay again)
+  const paymentKey = `payment-${orderId}`
+  const [payment, setPayment] = useState(() =>
+    JSON.parse(localStorage.getItem(paymentKey))
+  )
 
   const dispatch = useDispatch()
 
@@ -85,7 +89,9 @@ const OrderScreen = ({ match, history }) => {
       dispatch({ type: ORDER_PAY_RESET })
       dispatch({ type: ORDER_DELIVER_RESET })
       dispatch(getOrderDetails(orderId))
-    } else if (!order.isPaid) {
+    } else if (order.isPaid) {
+      localStorage.removeItem(paymentKey)
+    } else {
       if (!window.paypal) {
         addPayPalScript().catch(() => setPayUnavailable(true))
       } else {
@@ -106,8 +112,10 @@ const OrderScreen = ({ match, history }) => {
     })
 
   const successPaymentHandler = (paymentResult) => {
-    setPayment(paymentResult)
-    dispatch(payOrder(orderId, paymentResult))
+    const { id } = paymentResult
+    localStorage.setItem(paymentKey, JSON.stringify({ id }))
+    setPayment({ id })
+    dispatch(payOrder(orderId, { id }))
   }
 
   const deliverHandler = () => {
