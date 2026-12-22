@@ -254,8 +254,8 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     }
     assert.ok(up, 'server with PayPal did not start')
 
-    const first = (await order([{ product: products[0]._id, qty: 1 }])).data
-    const second = (await order([{ product: products[0]._id, qty: 1 }])).data
+    const first = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
+    const second = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
     const payment = (id, { orderId = first._id, payee = 'SHOP123', value = first.totalPrice.toFixed(2), currency_code = 'USD' } = {}) => {
       const amount = { currency_code, value }
       payments[id] = {
@@ -292,7 +292,7 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
 
 test('a half-done PayPal setup shows no button and never pays for free', async () => {
   const all = { PAYPAL_CLIENT_ID: 'stub', PAYPAL_APP_SECRET: 'stub', PAYPAL_MERCHANT_ID: 'SHOP123' }
-  const unpaid = (await order([{ product: products[0]._id, qty: 1 }])).data
+  const unpaid = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
   const port = PORT - 300
   const base = `http://127.0.0.1:${port}/api`
   for (const missing of Object.keys(all)) {

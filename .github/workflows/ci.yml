@@ -25,6 +25,4 @@ jobs:
             frontend/package-lock.json
       - run: npm ci
       - run: npm run build
-        env:
-          CI: false # react-scripts would turn lint warnings into errors; the host builds without it too
       - run: npm test
