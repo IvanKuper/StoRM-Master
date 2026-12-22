@@ -21,6 +21,7 @@ const OrderScreen = ({ match, history }) => {
 
   const [sdkReady, setSdkReady] = useState(false)
   const [demoPay, setDemoPay] = useState(false)
+  const [payUnavailable, setPayUnavailable] = useState(false)
 
   const dispatch = useDispatch()
 
@@ -75,7 +76,7 @@ const OrderScreen = ({ match, history }) => {
       dispatch(getOrderDetails(orderId))
     } else if (!order.isPaid) {
       if (!window.paypal) {
-        addPayPalScript()
+        addPayPalScript().catch(() => setPayUnavailable(true))
       } else {
         setSdkReady(true)
       }
@@ -230,6 +231,11 @@ const OrderScreen = ({ match, history }) => {
                         Pay now (demo)
                       </Button>
                     </>
+                  ) : payUnavailable ? (
+                    <Message variant='danger'>
+                      Payment is not available right now. Your order is saved,
+                      please try again later.
+                    </Message>
                   ) : !sdkReady ? (
                     <Loader />
                   ) : (

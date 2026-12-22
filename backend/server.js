@@ -18,6 +18,7 @@ import productRoutes from './routes/productRoutes.js'
 import userRoutes from './routes/userRoutes.js'
 import orderRoutes from './routes/orderRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
+import { isPayPalConfigured, isPayPalReady } from './utils/paypal.js'
 
 dotenv.config()
 
@@ -97,9 +98,9 @@ app.use('/api/orders', orderRoutes)
 app.use('/api/upload', uploadRoutes)
 
 app.get('/api/config/paypal', (req, res) => {
-  // Without it every payment is refused, so do not show the button and take money.
-  if (process.env.PAYPAL_CLIENT_ID && !process.env.PAYPAL_MERCHANT_ID) {
-    throw new Error('PAYPAL_MERCHANT_ID is not set')
+  // With a key missing every payment is refused, so do not show the button and take money.
+  if (isPayPalConfigured() && !isPayPalReady()) {
+    throw new Error('PayPal is not fully set up')
   }
   res.send(process.env.PAYPAL_CLIENT_ID)
 })

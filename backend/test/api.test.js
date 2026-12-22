@@ -231,6 +231,35 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
   }
 })
 
+test('a half-done PayPal setup shows no button and never pays for free', async () => {
+  const all = { PAYPAL_CLIENT_ID: 'stub', PAYPAL_APP_SECRET: 'stub', PAYPAL_MERCHANT_ID: 'SHOP123' }
+  const unpaid = (await order([{ product: products[0]._id, qty: 1 }])).data
+  const port = PORT - 300
+  const base = `http://127.0.0.1:${port}/api`
+  for (const missing of Object.keys(all)) {
+    const shop = spawn(process.execPath, ['backend/server.js'], {
+      env: { ...process.env, MONGO_URI, DB_NAME, PORT: String(port), JWT_SECRET: 'test-secret', NODE_ENV: 'test', ...all, [missing]: '' },
+      stdio: 'ignore',
+    })
+    const closed = new Promise((r) => shop.once('exit', r))
+    try {
+      let up
+      for (let i = 0; i < 60 && !up; i++) {
+        up = await api('/products', { base }).then((r) => r.status === 200, () => false)
+        if (!up) await new Promise((r) => setTimeout(r, 250))
+      }
+      assert.ok(up, `server without ${missing} did not start`)
+      assert.equal((await api('/config/paypal', { base })).status, 500, missing)
+      const pay = await api(`/orders/${unpaid._id}/pay`, { method: 'PUT', token: alice, body: { demo: true }, base })
+      assert.equal(pay.status, 400, missing)
+    } finally {
+      shop.kill()
+      await closed
+    }
+  }
+  assert.equal((await api(`/orders/${unpaid._id}`, { token: alice })).data.isPaid, false)
+})
+
 test('responses carry a content security policy and are not framable', async () => {
   const res = await fetch(BASE + '/products')
   assert.match(res.headers.get('content-security-policy'), /default-src 'self'/)

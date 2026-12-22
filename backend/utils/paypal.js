@@ -58,8 +58,17 @@ const checkPayPalOrder = (paypalOrder, order) => {
   return null
 }
 
-// Without PayPal keys the store runs as a demo and orders are paid with a demo button.
-const isPayPalConfigured = () =>
-  Boolean(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_APP_SECRET)
+const keys = () => [
+  process.env.PAYPAL_CLIENT_ID,
+  process.env.PAYPAL_APP_SECRET,
+  process.env.PAYPAL_MERCHANT_ID,
+]
 
-export { getPayPalOrder, checkPayPalOrder, isPayPalConfigured }
+// Without any PayPal key the store runs as a demo and orders are paid with a demo button.
+// One key is enough to leave demo mode, so a half-done setup never marks orders paid for free.
+const isPayPalConfigured = () => keys().some(Boolean)
+
+// Only with all three can a payment be checked, so only then may the button take money.
+const isPayPalReady = () => keys().every(Boolean)
+
+export { getPayPalOrder, checkPayPalOrder, isPayPalConfigured, isPayPalReady }
