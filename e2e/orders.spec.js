@@ -296,5 +296,15 @@ test.describe('phone', () => {
       await page.screenshot({ path: `test-results/phone${path.replaceAll('/', '-')}.png` })
       expect.soft(x + width, `${path} hides its buttons`).toBeLessThanOrEqual(375)
     }
+    // The title next to the Create Product button is not cut in the middle of the word
+    await page.goto('/admin/productlist')
+    const title = page.getByRole('heading', { name: 'Products', exact: true })
+    await title.evaluate((h) => (h.style.fontSize = '2.4rem')) // the shop's own font is wider than the fallback here
+    const fits = await title.evaluate((h) => {
+      const range = document.createRange()
+      range.selectNodeContents(h)
+      return range.getClientRects().length
+    })
+    expect(fits, 'lines in the title').toBe(1)
   })
 })

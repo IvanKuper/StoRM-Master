@@ -170,7 +170,7 @@ footer h2, footer h3 { color: #f1f1f1; }
 @media (max-width: 576px) { footer img.w-25 { width: 60% !important; } }
 
 /* long names and order numbers stay inside their box */
-main h1, main h3 { overflow-wrap: anywhere; }
+main h1, main h3 { overflow-wrap: break-word; }
 .list-group-item h3 { font-size: 1.35rem; letter-spacing: 0; }
 @media (max-width: 900px) { .carousel-caption { padding-top: .5rem; } .carousel-caption h2 { font-size: .9rem; } }
 /* links inside a sentence need more than a color */
