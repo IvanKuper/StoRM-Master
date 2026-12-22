@@ -3,6 +3,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import http from 'node:http'
 import mongoose from 'mongoose'
 
 const MONGO_URI = process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27017'
@@ -11,8 +12,8 @@ const PORT = 5600 + (process.pid % 300)
 const BASE = `http://127.0.0.1:${PORT}/api`
 
 let server
-const api = async (path, { method = 'GET', body, token } = {}) => {
-  const res = await fetch(BASE + path, {
+const api = async (path, { method = 'GET', body, token, base = BASE } = {}) => {
+  const res = await fetch(base + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -226,6 +227,96 @@ test('admin can delete a product and a user', async () => {
   const tempUser = users.find((u) => u.email.startsWith('temp-'))
   assert.equal((await api(`/users/${tempUser._id}`, { method: 'DELETE', token: bob })).status, 200)
   assert.equal((await api('/orders/myorders', { token: temp })).status, 401)
+})
+
+test('PayPal payment: right payee, amount, currency and order, and only once', async () => {
+  const payments = {}
+  // Stands in for PayPal: a token, and the payments listed above by id.
+  const stub = http.createServer((req, res) => {
+    const id = req.url.split('/').pop()
+    res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/v1/oauth2/token') return res.end('{"access_token":"stub"}')
+    res.statusCode = payments[id] ? 200 : 404
+    res.end(JSON.stringify(payments[id] || {}))
+  })
+  await new Promise((r) => stub.listen(0, '127.0.0.1', r))
+  const port = PORT - 300
+  const base = `http://127.0.0.1:${port}/api`
+  const shop = spawn(process.execPath, ['backend/server.js'], {
+    env: { ...process.env, MONGO_URI, DB_NAME, PORT: String(port), JWT_SECRET: 'test-secret', NODE_ENV: 'test', PAYPAL_CLIENT_ID: 'stub', PAYPAL_APP_SECRET: 'stub', PAYPAL_MERCHANT_ID: 'SHOP123', PAYPAL_API_URL: `http://127.0.0.1:${stub.address().port}` },
+    stdio: 'ignore',
+  })
+  try {
+    let up
+    for (let i = 0; i < 60 && !up; i++) {
+      up = await api('/products', { base }).then((r) => r.status === 200, () => false)
+      if (!up) await new Promise((r) => setTimeout(r, 250))
+    }
+    assert.ok(up, 'server with PayPal did not start')
+
+    const first = (await order([{ product: products[0]._id, qty: 1 }])).data
+    const second = (await order([{ product: products[0]._id, qty: 1 }])).data
+    const payment = (id, { orderId = first._id, payee = 'SHOP123', value = first.totalPrice.toFixed(2), currency_code = 'USD' } = {}) => {
+      const amount = { currency_code, value }
+      payments[id] = {
+        id,
+        status: 'COMPLETED',
+        purchase_units: [{ custom_id: orderId, payee: { merchant_id: payee }, amount, payments: { captures: [{ status: 'COMPLETED', amount }] } }],
+      }
+    }
+    const pay = (orderId, id) => api(`/orders/${orderId}/pay`, { method: 'PUT', token: alice, body: { id }, base })
+
+    payment('PAYEE', { payee: 'OTHER' })
+    payment('AMOUNT', { value: '0.01' })
+    payment('CURRENCY', { currency_code: 'EUR' })
+    payment('ORDER', { orderId: second._id })
+    for (const id of ['PAYEE', 'AMOUNT', 'CURRENCY', 'ORDER']) assert.equal((await pay(first._id, id)).status, 400, id)
+    assert.equal((await pay(first._id, 'UNKNOWN')).status, 502)
+    assert.equal((await api(`/orders/${first._id}/pay`, { method: 'PUT', token: alice, body: { demo: true }, base })).status, 400)
+    assert.equal((await api(`/orders/${first._id}`, { token: alice })).data.isPaid, false)
+
+    payment('GOOD')
+    const paid = await pay(first._id, 'GOOD')
+    assert.equal(paid.status, 200)
+    assert.equal(paid.data.isPaid, true)
+    // Even when PayPal would name the second order, a used payment is refused.
+    payment('GOOD', { orderId: second._id })
+    const again = await pay(second._id, 'GOOD')
+    assert.equal(again.status, 400)
+    assert.match(again.data.message, /already used/)
+  } finally {
+    shop.kill()
+    stub.close()
+  }
+})
+
+test('a half-done PayPal setup shows no button and never pays for free', async () => {
+  const all = { PAYPAL_CLIENT_ID: 'stub', PAYPAL_APP_SECRET: 'stub', PAYPAL_MERCHANT_ID: 'SHOP123' }
+  const unpaid = (await order([{ product: products[0]._id, qty: 1 }])).data
+  const port = PORT - 300
+  const base = `http://127.0.0.1:${port}/api`
+  for (const missing of Object.keys(all)) {
+    const shop = spawn(process.execPath, ['backend/server.js'], {
+      env: { ...process.env, MONGO_URI, DB_NAME, PORT: String(port), JWT_SECRET: 'test-secret', NODE_ENV: 'test', ...all, [missing]: '' },
+      stdio: 'ignore',
+    })
+    const closed = new Promise((r) => shop.once('exit', r))
+    try {
+      let up
+      for (let i = 0; i < 60 && !up; i++) {
+        up = await api('/products', { base }).then((r) => r.status === 200, () => false)
+        if (!up) await new Promise((r) => setTimeout(r, 250))
+      }
+      assert.ok(up, `server without ${missing} did not start`)
+      assert.equal((await api('/config/paypal', { base })).status, 500, missing)
+      const pay = await api(`/orders/${unpaid._id}/pay`, { method: 'PUT', token: alice, body: { demo: true }, base })
+      assert.equal(pay.status, 400, missing)
+    } finally {
+      shop.kill()
+      await closed
+    }
+  }
+  assert.equal((await api(`/orders/${unpaid._id}`, { token: alice })).data.isPaid, false)
 })
 
 test('responses carry a content security policy and are not framable', async () => {

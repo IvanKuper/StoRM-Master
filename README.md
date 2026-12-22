@@ -44,6 +44,7 @@ MONGO_URI = your mongodb uri
 JWT_SECRET = use-a-long-random-string-here
 PAYPAL_CLIENT_ID = your paypal client id
 PAYPAL_APP_SECRET = your paypal secret (the server checks every payment with PayPal)
+PAYPAL_MERCHANT_ID = your paypal merchant id (payments to any other account are refused)
 PAYPAL_API_URL = https://api-m.sandbox.paypal.com (use https://api-m.paypal.com for live)
 ```
 
@@ -87,4 +88,4 @@ Product photos are public domain / CC0 from Wikimedia Commons: Ball soccer 1990s
 
 ### Deploy (Render)
 
-`npm run build` installs and builds the front end; `npm start` serves the API and the build. Set `NODE_ENV=production`, `MONGO_URI`, `JWT_SECRET`, `PAYPAL_CLIENT_ID`, `PAYPAL_APP_SECRET` and `PAYPAL_API_URL` on the service.
+`npm run build` installs and builds the front end; `npm start` serves the API and the build. Set `NODE_ENV=production`, `MONGO_URI`, `JWT_SECRET`, `PAYPAL_CLIENT_ID`, `PAYPAL_APP_SECRET`, `PAYPAL_MERCHANT_ID` and `PAYPAL_API_URL` on the service.
