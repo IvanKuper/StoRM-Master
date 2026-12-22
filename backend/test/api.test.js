@@ -141,6 +141,65 @@ test('demo payment pays once', async () => {
   assert.equal((await pay({ demo: true })).status, 400)
 })
 
+const stockOf = async (id) => (await api(`/products/${id}`)).data.countInStock
+
+test('an order takes its items out of stock', async () => {
+  const p = byName('Yoga')
+  const before = await stockOf(p._id)
+  assert.equal((await order([{ product: p._id, qty: 2 }, { product: p._id, qty: 1 }])).status, 201)
+  assert.equal(await stockOf(p._id), before - 3)
+})
+
+test('buyers racing for the last item: one gets it, the others change no stock', async () => {
+  const plenty = byName('Yoga')
+  const last = byName('Gloves')
+  const left = await stockOf(last._id)
+  if (left > 1) assert.equal((await order([{ product: last._id, qty: left - 1 }])).status, 201)
+  const before = await stockOf(plenty._id)
+  const results = await Promise.all(
+    Array.from({ length: 10 }, (_, i) =>
+      order([{ product: plenty._id, qty: 1 }, { product: last._id, qty: 1 }], i % 2 ? alice : bob)
+    )
+  )
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, ...Array(9).fill(400)])
+  assert.equal(await stockOf(last._id), 0)
+  assert.equal(await stockOf(plenty._id), before - 1)
+})
+
+test('two carts with the same last items in opposite order: one of them gets both', async () => {
+  const pair = products.filter((p) => !/Yoga|Gloves/.test(p.name)).slice(0, 2)
+  const stock = () => Promise.all(pair.map((p) => stockOf(p._id)))
+  // Each cart wants more than half of what is left, so only one can get it.
+  for (let left = await stock(); left.every((n) => n > 0); left = await stock()) {
+    const cart = pair.map((p, i) => ({ product: p._id, qty: Math.floor(left[i] / 2) + 1 }))
+    const results = await Promise.all([order(cart), order([...cart].reverse(), bob)])
+    assert.deepEqual(results.map((r) => r.status).sort(), [201, 400])
+  }
+})
+
+test('stock goes back when the database refuses the order', async () => {
+  const p = byName('Yoga')
+  const before = await stockOf(p._id)
+  await mongoose.connect(MONGO_URI, { dbName: DB_NAME })
+  const rule = (validator) => mongoose.connection.db.command({ collMod: 'orders', validator })
+  try {
+    await rule({ neverSet: { $exists: true } })
+    assert.equal((await order([{ product: p._id, qty: 1 }])).status, 500)
+  } finally {
+    await rule({})
+    await mongoose.disconnect()
+  }
+  assert.equal(await stockOf(p._id), before)
+})
+
+test('an order without an address is refused before any stock is taken', async () => {
+  const p = byName('Yoga')
+  const before = await stockOf(p._id)
+  const r = await api('/orders', { method: 'POST', token: alice, body: { orderItems: [{ product: p._id, qty: 1 }] } })
+  assert.notEqual(r.status, 201)
+  assert.equal(await stockOf(p._id), before)
+})
+
 test('admin-only routes refuse a normal user', async () => {
   assert.equal((await api('/orders', { token: alice })).status, 401)
   assert.equal((await api('/users', { token: alice })).status, 401)
