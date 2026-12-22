@@ -64,7 +64,7 @@ npm test   # needs a local MongoDB (TEST_MONGO_URI, default mongodb://127.0.0.1:
 ### Run
 
 ```
-# Run frontend (:3000) & backend (:5000)
+# Run frontend (:5173, Vite) & backend (:5000)
 npm run dev
 
 # Run backend only
@@ -88,13 +88,3 @@ Product photos are public domain / CC0 from Wikimedia Commons: Ball soccer 1990s
 ### Deploy (Render)
 
 `npm run build` installs and builds the front end; `npm start` serves the API and the build. Set `NODE_ENV=production`, `MONGO_URI`, `JWT_SECRET`, `PAYPAL_CLIENT_ID`, `PAYPAL_APP_SECRET` and `PAYPAL_API_URL` on the service.
-
-### Known build issue (Node 17 and newer)
-
-The front end uses `react-scripts` 3.4, which fails on Node 17+ with `error:0308010C:digital envelope routines::unsupported`. Run the front end with the legacy OpenSSL provider:
-
-```
-NODE_OPTIONS=--openssl-legacy-provider npm run dev
-```
-
-On Windows PowerShell, set it first: `$env:NODE_OPTIONS="--openssl-legacy-provider"`.
