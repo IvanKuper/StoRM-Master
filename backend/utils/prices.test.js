@@ -26,22 +26,53 @@ test('exactly $100 still pays shipping', () => {
   assert.equal(calcPrices([{ price: 100.01, qty: 1 }]).shippingPrice, 0)
 })
 
+process.env.PAYPAL_MERCHANT_ID = 'SHOP123'
+const order = { _id: 'order-1', totalPrice: 126.48 }
 const paid = (value, currency_code = 'USD', status = 'COMPLETED') => ({
   status,
-  purchase_units: [{ amount: { currency_code, value } }],
+  purchase_units: [
+    {
+      custom_id: 'order-1',
+      payee: { merchant_id: 'SHOP123' },
+      amount: { currency_code, value },
+      payments: { captures: [{ status: 'COMPLETED', amount: { currency_code, value } }] },
+    },
+  ],
 })
 
 test('PayPal check accepts a full payment', () => {
-  assert.equal(checkPayPalOrder(paid('126.48'), { totalPrice: 126.48 }), null)
+  assert.equal(checkPayPalOrder(paid('126.48'), order), null)
 })
 
 test('PayPal check rejects a lower amount, other currency or unfinished payment', () => {
-  const order = { totalPrice: 126.48 }
   assert.match(checkPayPalOrder(paid('0.01'), order), /does not match/)
   assert.match(checkPayPalOrder(paid('126.48', 'EUR'), order), /currency/)
   assert.match(checkPayPalOrder(paid('126.48', 'USD', 'APPROVED'), order), /not completed/)
-  assert.match(checkPayPalOrder({ status: 'COMPLETED' }, order), /currency/)
+  assert.match(checkPayPalOrder({ status: 'COMPLETED' }, order), /pending/)
   const pending = paid('126.48')
-  pending.purchase_units[0].payments = { captures: [{ status: 'PENDING' }] }
+  pending.purchase_units[0].payments.captures[0].status = 'PENDING'
   assert.match(checkPayPalOrder(pending, order), /pending/)
+  const authorizedOnly = paid('126.48')
+  authorizedOnly.purchase_units[0].payments = { authorizations: [{ status: 'CREATED' }] }
+  assert.match(checkPayPalOrder(authorizedOnly, order), /pending/)
+})
+
+test('PayPal check rejects a payment to another account or for another order', () => {
+  const otherPayee = paid('126.48')
+  otherPayee.purchase_units[0].payee.merchant_id = 'OTHER'
+  assert.match(checkPayPalOrder(otherPayee, order), /another account/)
+  const otherOrder = paid('126.48')
+  otherOrder.purchase_units[0].custom_id = 'order-2'
+  assert.match(checkPayPalOrder(otherOrder, order), /another order/)
+  const unmarked = paid('126.48')
+  delete unmarked.purchase_units[0].custom_id
+  assert.match(checkPayPalOrder(unmarked, order), /another order/)
+})
+
+test('PayPal check accepts nothing while the merchant ID is not set', () => {
+  delete process.env.PAYPAL_MERCHANT_ID
+  const noPayee = paid('126.48')
+  delete noPayee.purchase_units[0].payee
+  assert.match(checkPayPalOrder(noPayee, order), /another account/)
+  process.env.PAYPAL_MERCHANT_ID = 'SHOP123'
 })

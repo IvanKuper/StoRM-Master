@@ -82,6 +82,17 @@ const OrderScreen = ({ match, history }) => {
     }
   }, [dispatch, orderId, successPay, successDeliver, order])
 
+  // custom_id ties the payment to this order; the server checks it.
+  const createPayPalOrder = (data, actions) =>
+    actions.order.create({
+      purchase_units: [
+        {
+          custom_id: order._id,
+          amount: { currency_code: 'USD', value: order.totalPrice.toFixed(2) },
+        },
+      ],
+    })
+
   const successPaymentHandler = (paymentResult) => {
     dispatch(payOrder(orderId, paymentResult))
   }
@@ -223,7 +234,7 @@ const OrderScreen = ({ match, history }) => {
                     <Loader />
                   ) : (
                     <PayPalButton
-                      amount={order.totalPrice}
+                      createOrder={createPayPalOrder}
                       onSuccess={successPaymentHandler}
                     />
                   )}

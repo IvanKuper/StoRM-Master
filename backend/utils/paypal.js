@@ -42,9 +42,15 @@ const checkPayPalOrder = (paypalOrder, order) => {
   if (paypalOrder.status !== 'COMPLETED') return 'Payment not completed'
   const unit = paypalOrder.purchase_units?.[0]
   const capture = unit?.payments?.captures?.[0]
-  // Order status can be COMPLETED while the money itself is still pending.
-  if (capture && capture.status !== 'COMPLETED') return 'Payment still pending'
-  const amount = unit?.amount
+  // Order status can be COMPLETED while the money itself is pending or only authorized.
+  if (capture?.status !== 'COMPLETED') return 'Payment still pending'
+  const { PAYPAL_MERCHANT_ID } = process.env
+  if (!PAYPAL_MERCHANT_ID || unit.payee?.merchant_id !== PAYPAL_MERCHANT_ID) {
+    return 'Payment was made to another account'
+  }
+  // The checkout button writes our order id into custom_id.
+  if (unit.custom_id !== String(order._id)) return 'Payment is for another order'
+  const amount = capture.amount
   if (!amount || amount.currency_code !== 'USD') return 'Wrong payment currency'
   if (Number(amount.value).toFixed(2) !== order.totalPrice.toFixed(2)) {
     return 'Paid amount does not match the order total'

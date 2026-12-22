@@ -96,9 +96,13 @@ app.use('/api/users', userRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/upload', uploadRoutes)
 
-app.get('/api/config/paypal', (req, res) =>
+app.get('/api/config/paypal', (req, res) => {
+  // Without it every payment is refused, so do not show the button and take money.
+  if (process.env.PAYPAL_CLIENT_ID && !process.env.PAYPAL_MERCHANT_ID) {
+    throw new Error('PAYPAL_MERCHANT_ID is not set')
+  }
   res.send(process.env.PAYPAL_CLIENT_ID)
-)
+})
 
 const __dirname = path.resolve()
 app.use('/uploads', express.static(path.join(__dirname, '/uploads')))
