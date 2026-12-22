@@ -88,7 +88,7 @@ const ProductScreen = ({ history, match }) => {
                   <Rating
                     value={reviewCount ? product.rating : 0}
                     text={
-                      reviewCount ? `${reviewCount} reviews` : 'No reviews yet'
+                      reviewCount ? `${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'}` : 'No reviews yet'
                     }
                   />
                 </ListGroup.Item>
@@ -126,6 +126,7 @@ const ProductScreen = ({ history, match }) => {
                         <Col>
                           <Form.Control
                             as='select'
+                            aria-label='Quantity'
                             value={qty}
                             onChange={(e) => setQty(e.target.value)}
                           >

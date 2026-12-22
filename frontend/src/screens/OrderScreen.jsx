@@ -137,7 +137,7 @@ const OrderScreen = ({ match, history }) => {
                 </p>
               )}
               <p>
-                <strong>Address:</strong>
+                <strong>Address: </strong>
                 {order.shippingAddress.address}, {order.shippingAddress.city}{' '}
                 {order.shippingAddress.postalCode},{' '}
                 {order.shippingAddress.country}
@@ -173,7 +173,7 @@ const OrderScreen = ({ match, history }) => {
                   {order.orderItems.map((item, index) => (
                     <ListGroup.Item key={index}>
                       <Row>
-                        <Col md={1}>
+                        <Col xs={3} md={1}>
                           <Image
                             src={item.image}
                             alt={item.name}

@@ -9,10 +9,15 @@ const Paginate = ({ pages, page, isAdmin = false, keyword = '' }) => {
         {[...Array(pages).keys()].map((x) => (
           <LinkContainer
             key={x + 1}
+            // The item below marks the current page; the address alone would mark every search page
+            isActive={() => false}
             to={
               !isAdmin
                 ? keyword
-                  ? `/search/${keyword}/page/${x + 1}`
+                  ? {
+                      pathname: '/search',
+                      search: `?q=${encodeURIComponent(keyword)}&page=${x + 1}`,
+                    }
                   : `/page/${x + 1}`
                 : `/admin/productlist/${x + 1}`
             }
