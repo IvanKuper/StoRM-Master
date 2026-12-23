@@ -115,11 +115,12 @@ export const register = (name, email, password) => async (dispatch) => {
 }
 
 export const getUserDetails = (id) => async (dispatch, getState) => {
+  dispatch({
+    type: USER_DETAILS_REQUEST,
+  })
+  // A newer request or a reset replaces this state; the answer to the older one is then dropped.
+  const pending = getState().userDetails
   try {
-    dispatch({
-      type: USER_DETAILS_REQUEST,
-    })
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -132,6 +133,7 @@ export const getUserDetails = (id) => async (dispatch, getState) => {
 
     const { data } = await axios.get(`/api/users/${id}`, config)
 
+    if (getState().userDetails !== pending) return
     dispatch({
       type: USER_DETAILS_SUCCESS,
       payload: data,
@@ -144,6 +146,7 @@ export const getUserDetails = (id) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    if (getState().userDetails !== pending) return
     dispatch({
       type: USER_DETAILS_FAIL,
       payload: message,
@@ -266,11 +269,12 @@ export const deleteUser = (id) => async (dispatch, getState) => {
 }
 
 export const updateUser = (user) => async (dispatch, getState) => {
+  dispatch({
+    type: USER_UPDATE_REQUEST,
+  })
+  const pending = getState().userUpdate
+  const { name } = getState().userDetails.user
   try {
-    dispatch({
-      type: USER_UPDATE_REQUEST,
-    })
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -284,6 +288,8 @@ export const updateUser = (user) => async (dispatch, getState) => {
 
     const { data } = await axios.put(`/api/users/${user._id}`, user, config)
 
+    // The form was left meanwhile; another one may be open
+    if (getState().userUpdate !== pending) return
     dispatch({ type: USER_UPDATE_SUCCESS })
 
     dispatch({ type: USER_DETAILS_SUCCESS, payload: data })
@@ -297,6 +303,8 @@ export const updateUser = (user) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // Told by name: the form was left, and another one may be open or being saved
+    if (getState().userUpdate !== pending) return window.alert(`${name} ${error.response ? 'was not' : 'may not have been'} saved: ${message}`)
     dispatch({
       type: USER_UPDATE_FAIL,
       payload: message,

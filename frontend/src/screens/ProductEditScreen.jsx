@@ -39,6 +39,8 @@ const ProductEditScreen = ({ match, history }) => {
   // Always read again: the copy from an earlier visit has an old stock count
   useEffect(() => {
     dispatch(listProductDetails(productId))
+    // A save that is answered after leaving must not close the next form
+    return () => dispatch({ type: PRODUCT_UPDATE_RESET })
   }, [dispatch, productId])
 
   useEffect(() => {
@@ -146,6 +148,7 @@ const ProductEditScreen = ({ match, history }) => {
                 id='image-file'
                 label='Choose File'
                 custom
+                disabled={uploading}
                 onChange={uploadFileHandler}
               ></Form.File>
               {uploading && <Loader />}
@@ -192,7 +195,7 @@ const ProductEditScreen = ({ match, history }) => {
               ></Form.Control>
             </Form.Group>
 
-            <Button type='submit' variant='primary'>
+            <Button type='submit' variant='primary' disabled={uploading || loadingUpdate}>
               Update
             </Button>
           </Form>

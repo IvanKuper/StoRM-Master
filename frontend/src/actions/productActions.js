@@ -25,20 +25,24 @@ import {
 import { logout } from './userActions'
 
 export const listProducts = (keyword = '', pageNumber = '') => async (
-  dispatch
+  dispatch,
+  getState
 ) => {
+  dispatch({ type: PRODUCT_LIST_REQUEST })
+  // A newer request replaces this state; the answer to the older one is then dropped.
+  const pending = getState().productList
   try {
-    dispatch({ type: PRODUCT_LIST_REQUEST })
-
     const { data } = await axios.get(
       `/api/products?keyword=${encodeURIComponent(keyword)}&pageNumber=${pageNumber}`
     )
 
+    if (getState().productList !== pending) return
     dispatch({
       type: PRODUCT_LIST_SUCCESS,
       payload: data,
     })
   } catch (error) {
+    if (getState().productList !== pending) return
     dispatch({
       type: PRODUCT_LIST_FAIL,
       payload:
@@ -49,17 +53,19 @@ export const listProducts = (keyword = '', pageNumber = '') => async (
   }
 }
 
-export const listProductDetails = (id) => async (dispatch) => {
+export const listProductDetails = (id) => async (dispatch, getState) => {
+  dispatch({ type: PRODUCT_DETAILS_REQUEST })
+  const pending = getState().productDetails
   try {
-    dispatch({ type: PRODUCT_DETAILS_REQUEST })
-
     const { data } = await axios.get(`/api/products/${id}`)
 
+    if (getState().productDetails !== pending) return
     dispatch({
       type: PRODUCT_DETAILS_SUCCESS,
       payload: data,
     })
   } catch (error) {
+    if (getState().productDetails !== pending) return
     dispatch({
       type: PRODUCT_DETAILS_FAIL,
       payload:
@@ -144,11 +150,12 @@ export const createProduct = () => async (dispatch, getState) => {
 }
 
 export const updateProduct = (product) => async (dispatch, getState) => {
+  dispatch({
+    type: PRODUCT_UPDATE_REQUEST,
+  })
+  const pending = getState().productUpdate
+  const { name } = getState().productDetails.product
   try {
-    dispatch({
-      type: PRODUCT_UPDATE_REQUEST,
-    })
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -166,6 +173,8 @@ export const updateProduct = (product) => async (dispatch, getState) => {
       config
     )
 
+    // The form was left meanwhile; another one may be open
+    if (getState().productUpdate !== pending) return
     dispatch({
       type: PRODUCT_UPDATE_SUCCESS,
       payload: data,
@@ -179,6 +188,8 @@ export const updateProduct = (product) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // Told by name: the form was left, and another one may be open or being saved
+    if (getState().productUpdate !== pending) return window.alert(`${name} ${error.response ? 'was not' : 'may not have been'} saved: ${message}`)
     dispatch({
       type: PRODUCT_UPDATE_FAIL,
       payload: message,
@@ -190,11 +201,16 @@ export const createProductReview = (productId, review) => async (
   dispatch,
   getState
 ) => {
+  dispatch({
+    type: PRODUCT_CREATE_REVIEW_REQUEST,
+  })
+  const pending = getState().productReviewCreate
+  // Another product was opened meanwhile (coming back to the same one is fine)
+  const isLate = () => {
+    const { loading, product } = getState().productDetails
+    return getState().productReviewCreate !== pending && (loading || product._id !== productId)
+  }
   try {
-    dispatch({
-      type: PRODUCT_CREATE_REVIEW_REQUEST,
-    })
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -208,6 +224,7 @@ export const createProductReview = (productId, review) => async (
 
     await axios.post(`/api/products/${productId}/reviews`, review, config)
 
+    if (isLate()) return
     dispatch({
       type: PRODUCT_CREATE_REVIEW_SUCCESS,
     })
@@ -219,6 +236,7 @@ export const createProductReview = (productId, review) => async (
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    if (isLate()) return window.alert(`Your review ${error.response ? 'was not' : 'may not have been'} saved: ${message}`)
     dispatch({
       type: PRODUCT_CREATE_REVIEW_FAIL,
       payload: message,

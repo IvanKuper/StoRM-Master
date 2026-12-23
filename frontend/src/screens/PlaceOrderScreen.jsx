@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, Row, Col, ListGroup, Image, Card } from 'react-bootstrap'
 import { useDispatch, useSelector } from 'react-redux'
@@ -36,10 +36,12 @@ const PlaceOrderScreen = ({ history }) => {
 
   const orderCreate = useSelector((state) => state.orderCreate)
   const { order, success, error, loading } = orderCreate
+  // Set when an earlier order was answered after its buyer had left this page
+  const [earlierOrder] = useState(order)
 
   useEffect(() => {
     if (success) {
-      history.push(`/order/${order._id}`)
+      if (order !== earlierOrder) history.push(`/order/${order._id}`)
       dispatch({ type: USER_DETAILS_RESET })
       dispatch({ type: ORDER_CREATE_RESET })
     }
