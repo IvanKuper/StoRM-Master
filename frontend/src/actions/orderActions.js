@@ -20,6 +20,7 @@ import {
   ORDER_DELIVER_SUCCESS,
   ORDER_DELIVER_REQUEST,
 } from '../constants/orderConstants'
+import { USER_DETAILS_RESET } from '../constants/userConstants'
 import { logout } from './userActions'
 import { refreshCart } from './cartActions'
 
@@ -60,6 +61,8 @@ export const createOrder = (order) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // So that the profile page loads the orders again
+    if (!error.response || !error.response.data.message) dispatch({ type: USER_DETAILS_RESET })
     // A changed price or stock: show the buyer what the shop has now.
     if (error.response && error.response.status !== 401) dispatch(refreshCart())
     dispatch({

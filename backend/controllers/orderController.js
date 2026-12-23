@@ -5,6 +5,8 @@ import Product from '../models/productModel.js'
 import calcPrices from '../utils/calcPrices.js'
 import {
   getPayPalOrder,
+  capturePayPalOrder,
+  checkApprovedOrder,
   checkPayPalOrder,
   noMoneyHeld,
   isPayPalConfigured,
@@ -137,9 +139,10 @@ const getOrderById = asyncHandler(async (req, res) => {
 const answerAlreadyPaid = (res, order, paymentId) => {
   // The buyer asks again because the first answer got lost
   if (paymentId && paymentId === order.paymentResult.id) return res.json(order)
-  // shortcut: a second payment is only written to the log and refunded by hand; save it on the order if this becomes a real shop.
+  // An approved second payment is never taken. Only two at the same moment, or one whose answer got lost, can both be.
+  // shortcut: that one is written to the log and refunded by hand; save it on the order if this becomes a real shop.
   if (isPayPalConfigured() && paymentId) {
-    console.error('Second payment for paid order %s, check PayPal and refund: %j', order._id, paymentId)
+    console.error('Second payment for paid order %s, check in PayPal if it needs a refund: %j', order._id, paymentId)
   }
   res.status(400)
   throw new Error('Order already paid')
@@ -181,9 +184,14 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
       throw new Error('Payment already used')
     }
 
-    let paypalOrder
+    let paypalOrder, refused
     try {
       paypalOrder = await getPayPalOrder(paypalOrderId)
+      // The money is taken here and not by the browser: only now is it sure that the order still needs it.
+      if (paypalOrder.status === 'APPROVED') {
+        refused = checkApprovedOrder(paypalOrder, order)
+        if (!refused) paypalOrder = await capturePayPalOrder(paypalOrder)
+      }
     } catch (error) {
       console.error(error)
       res.status(502)
@@ -192,7 +200,7 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
     // 402 tells the buyer's page that it may offer to pay again
     if (noMoneyHeld(paypalOrder)) {
       res.status(402)
-      throw new Error('The payment did not go through. You can try to pay again')
+      throw new Error(refused || 'The payment did not go through. You can try to pay again')
     }
     const problem = checkPayPalOrder(paypalOrder, order)
     if (problem) {

@@ -57,6 +57,10 @@ const toPlaceOrder = async (page) => {
   await page.getByRole('button', { name: 'Continue' }).click()
   await expect(page.getByRole('heading', { name: 'Order Summary' })).toBeVisible()
 }
+const openProfile = async (page) => {
+  await page.locator('#username').click()
+  await page.getByText('Profile', { exact: true }).click()
+}
 const newOrder = (request, user = buyer) =>
   api(request, 'POST', '/orders', user, {
     orderItems: [{ product: named('Yoga')._id, qty: 1 }],
@@ -64,23 +68,16 @@ const newOrder = (request, user = buyer) =>
     paymentMethod: 'PayPal',
   })
 
-// Stands in for the PayPal script: a button that creates a payment and takes the money ("ok"),
-// loses the answer ("lost") or never answers ("hangs").
-const fakePayPal = async (page, capture = 'ok') => {
-  await page.addInitScript((capture) => {
-    const answers = {
-      ok: async () => ({ id: 'PAID1' }),
-      lost: async () => { throw new Error('Network Error') },
-      hangs: () => new Promise(() => {}),
-    }
-    const pay = async (props) => {
-      await props.createOrder({}, { order: { create: async (body) => (window.payPalOrder = body) } })
-      await props.onApprove({ orderID: 'PAID1' }, { order: { capture: answers[capture] } })
-    }
+// Stands in for the PayPal script: a button that reports an approved payment. Taking the money is the server's work.
+const fakePayPal = async (page) => {
+  await page.addInitScript(() => {
     window.paypal = {
-      Buttons: { driver: (_, { React }) => (props) => React.createElement('button', { onClick: () => pay(props) }, 'Fake PayPal') },
+      Buttons: {
+        driver: (_, { React }) => (props) =>
+          React.createElement('button', { onClick: () => props.onApprove({ orderID: 'PAID1' }, {}) }, 'Fake PayPal'),
+      },
     }
-  }, capture)
+  })
   await page.route('**/api/config/paypal', (route) => route.fulfill({ body: 'stub' }))
 }
 
@@ -196,34 +193,26 @@ test('PayPal refused the payment: the buyer is told and can pay again', async ({
   await page.getByRole('button', { name: 'Fake PayPal' }).click()
   await expect(page.getByText('The payment did not go through')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fake PayPal' })).toBeVisible()
-  // PayPal can refuse a second payment for the same invoice
-  expect(await page.evaluate(() => window.payPalOrder.purchase_units[0].invoice_id)).toBe(order._id)
   await page.reload()
   await expect(page.getByRole('button', { name: 'Fake PayPal' })).toBeVisible()
 })
 
-for (const capture of ['lost', 'hangs']) {
-  test(`PayPal's answer ${capture}: the shop checks the payment before it offers to pay again`, async ({ page, request }) => {
-    const order = await newOrder(request)
-    await enter(page, buyer)
-    await fakePayPal(page, capture)
-    const sent = []
-    await page.route('**/pay', (route) => {
-      sent.push(route.request().postDataJSON().id)
-      return route.fulfill({ status: 502, json: { message: 'Could not verify the payment with PayPal' } })
-    })
-    await page.goto(`/order/${order._id}`)
-    await page.getByRole('button', { name: 'Fake PayPal' }).click()
-    if (capture === 'hangs') {
-      await page.waitForFunction(() => window.payPalOrder)
-      await page.reload()
-      await page.getByRole('button', { name: 'Check the payment again' }).click()
-    }
-    await expect.poll(() => sent).toEqual(['PAID1'])
-    await expect(page.getByText('Please do not pay again')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Fake PayPal' })).toHaveCount(0)
-  })
-}
+test('Back from another order still remembers the payment that waits for a check', async ({ page, request }) => {
+  const [waiting, other] = [await newOrder(request), await newOrder(request)]
+  await enter(page, buyer)
+  await fakePayPal(page)
+  await page.evaluate((id) => localStorage.setItem(`payment-${id}`, '{"id":"PAID1"}'), waiting._id)
+  const row = (order) => page.locator('tr', { hasText: order._id }).locator('a, .btn').last()
+  await page.goto('/profile')
+  await row(waiting).click()
+  await expect(page.getByText('Please do not pay again')).toBeVisible()
+  await openProfile(page)
+  await row(other).click()
+  await expect(page.getByRole('button', { name: 'Fake PayPal' })).toBeVisible()
+  await page.evaluate(() => window.history.go(-2)) // over the profile page, as with a long press on Back
+  await expect(page.getByRole('heading', { name: `Order ${waiting._id}` })).toBeVisible()
+  await expect(page.getByText('Please do not pay again')).toBeVisible()
+})
 
 test('an admin is not asked to pay for a customer', async ({ page, request }) => {
   const order = await newOrder(request)
@@ -234,15 +223,25 @@ test('an admin is not asked to pay for a customer', async ({ page, request }) =>
   await expect(page.getByRole('button', { name: 'Pay now (demo)' })).toHaveCount(0)
 })
 
-test('the answer to Place Order got lost: the buyer is sent to look for the order first', async ({ page }) => {
+test('the answer to Place Order got lost: the buyer is sent to look for the order first', async ({ page, request }) => {
+  await newOrder(request)
   await enter(page, buyer, [[named('Yoga'), 1]])
+  let saved
   await page.route('**/api/orders', async (route) => {
-    await route.fetch() // saved
+    saved = await (await route.fetch()).json()
     await route.abort()
   })
-  await toPlaceOrder(page)
+  await page.goto('/profile') // the list of orders is in memory from here on
+  await expect(page.getByRole('heading', { name: 'My Orders' })).toBeVisible()
+  await expect(page.locator('main tbody tr').first()).toBeVisible()
+  await page.getByRole('link', { name: 'Cart' }).click()
+  await page.getByRole('button', { name: 'Proceed To Checkout' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Place Order' }).click()
   await expect(page.getByText(/may have been saved.*My Orders/)).toBeVisible()
+  await openProfile(page)
+  await expect(page.locator('main tbody tr', { hasText: saved._id })).toHaveCount(1)
 })
 
 test('an admin can open the order of a deleted user', async ({ page, request }) => {

@@ -236,13 +236,23 @@ test('admin can delete a product and a user', async () => {
 
 test('PayPal payment: right payee, amount, currency and order, and only once', async () => {
   const payments = {}
-  // Stands in for PayPal: a token, and the payments listed above by id.
+  const captured = []
+  // Stands in for PayPal: a token, the payments listed above by id, and taking the money of one of them.
   const stub = http.createServer((req, res) => {
-    const id = req.url.split('/').pop()
-    res.setHeader('Content-Type', 'application/json')
-    if (req.url === '/v1/oauth2/token') return res.end('{"access_token":"stub"}')
-    res.statusCode = payments[id] ? 200 : 404
-    res.end(JSON.stringify(payments[id] || {}))
+    const [, id, capture] = req.url.match(/\/orders\/(\w+)(\/capture)?$/) || []
+    const answer = (status, body) => res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+    if (req.url === '/v1/oauth2/token') return answer(200, { access_token: 'stub' })
+    if (id === 'DOWN') return answer(500, {})
+    const found = payments[id]
+    if (!found) return answer(404, {})
+    if (!capture) return answer(200, found)
+    if (found.refuse || found.status !== 'APPROVED') return answer(422, { name: 'UNPROCESSABLE_ENTITY' })
+    captured.push(id)
+    const [unit] = found.purchase_units
+    unit.payments = { captures: [{ status: 'COMPLETED', amount: unit.amount }] }
+    found.status = 'COMPLETED'
+    // Like PayPal's short answer: what was bought is not repeated
+    answer(201, { id, status: 'COMPLETED', purchase_units: [{ payments: unit.payments }] })
   })
   await new Promise((r) => stub.listen(0, '127.0.0.1', r))
   const port = PORT - 300
@@ -278,7 +288,7 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     payment('CURRENCY', { currency_code: 'EUR' })
     payment('ORDER', { orderId: second._id })
     for (const id of ['PAYEE', 'AMOUNT', 'CURRENCY', 'ORDER']) assert.equal((await pay(first._id, id)).status, 400, id)
-    assert.equal((await pay(first._id, 'UNKNOWN')).status, 502)
+    assert.equal((await pay(first._id, 'DOWN')).status, 502)
     assert.equal((await api(`/orders/${first._id}/pay`, { method: 'PUT', token: alice, body: { demo: true }, base })).status, 400)
     assert.equal((await api(`/orders/${first._id}`, { token: alice })).data.isPaid, false)
 
@@ -295,20 +305,34 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     assert.match(again.data.message, /already used/)
 
     // 402 tells the buyer's page that no money is held, so it may offer to pay again; 400 does not.
-    payment('APPROVED', { orderId: second._id, status: 'APPROVED' })
+    // PayPal forgets a payment that was never finished.
+    payment('CREATED', { orderId: second._id, status: 'CREATED' })
+    payment('REFUSED', { orderId: second._id, status: 'APPROVED' })
+    payments.REFUSED.refuse = true
     for (const capture of ['DECLINED', 'FAILED', 'REFUNDED', 'PENDING']) payment(capture, { orderId: second._id, capture })
-    for (const id of ['APPROVED', 'DECLINED', 'FAILED', 'REFUNDED']) assert.equal((await pay(second._id, id)).status, 402, id)
+    for (const id of ['CREATED', 'REFUSED', 'UNKNOWN', 'DECLINED', 'FAILED', 'REFUNDED']) assert.equal((await pay(second._id, id)).status, 402, id)
     assert.equal((await pay(second._id, 'PENDING')).status, 400)
 
-    // Paid twice, from two tabs: the shop owner can find the second payment in the log.
-    payment('SECOND')
+    // The server takes the money, and only when the payment is right and the order still needs it.
+    payment('CHEAP', { orderId: second._id, status: 'APPROVED', value: '0.01' })
+    payment('SECOND', { status: 'APPROVED' })
+    assert.equal((await pay(second._id, 'CHEAP')).status, 402)
     assert.equal((await pay(first._id, 'SECOND')).status, 400)
+    assert.deepEqual(captured, [])
+
+    // One approved payment sent twice at once is taken once.
+    const third = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
+    payment('TWICE', { orderId: third._id, status: 'APPROVED' })
+    await Promise.all([pay(third._id, 'TWICE'), pay(third._id, 'TWICE')])
+    assert.equal((await pay(third._id, 'TWICE')).status, 200)
+    assert.deepEqual(captured, ['TWICE'])
+
+    // Two tabs at the same moment: whatever PayPal took for the losing one is in the log for a refund.
     payment('TAB1', { orderId: second._id })
     payment('TAB2', { orderId: second._id })
     const tabs = await Promise.all([pay(second._id, 'TAB1'), pay(second._id, 'TAB2')])
     assert.deepEqual(tabs.map((r) => r.status).sort(), [200, 400])
-    const lost = tabs[0].status === 400 ? 'TAB1' : 'TAB2'
-    for (const id of ['SECOND', lost]) assert.match(log, new RegExp(`Second payment.*${id}`), id)
+    assert.match(log, new RegExp(`Second payment.*${tabs[0].status === 400 ? 'TAB1' : 'TAB2'}`))
   } finally {
     shop.kill()
     stub.close()

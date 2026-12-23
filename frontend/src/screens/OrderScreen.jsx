@@ -101,36 +101,28 @@ const OrderScreen = ({ match, history }) => {
   }, [dispatch, orderId, successPay, successDeliver, order])
 
   // custom_id ties the payment to this order; the server checks it.
-  // invoice_id lets PayPal refuse a second payment, if the account blocks repeated invoices.
   const createPayPalOrder = (data, actions) =>
     actions.order.create({
       purchase_units: [
         {
           custom_id: order._id,
-          invoice_id: order._id,
           amount: { currency_code: 'USD', value: order.totalPrice.toFixed(2) },
         },
       ],
     })
 
   const checkPayment = async (id) => {
-    setPayment({ id })
-    // 402: the server asked PayPal and no money is held
-    if ((await dispatch(payOrder(orderId, { id }))) === 402) {
-      localStorage.removeItem(paymentKey)
-      setPayment(null)
-    }
+    // 402: the server asked PayPal and no money was taken
+    const noMoneyTaken = (await dispatch(payOrder(orderId, { id }))) === 402
+    if (noMoneyTaken) localStorage.removeItem(paymentKey)
+    setPayment(noMoneyTaken ? null : { id })
   }
 
-  const approveHandler = async ({ orderID }, actions) => {
-    // Saved before the money moves, so a lost answer or a closed tab does not lead to a second payment
+  // The buyer approved; the server takes the money. The id is saved first, so a lost answer
+  // or a closed tab does not lead to a second payment.
+  const approveHandler = ({ orderID }) => {
     localStorage.setItem(paymentKey, JSON.stringify({ id: orderID }))
-    try {
-      await actions.order.capture()
-    } catch (error) {
-      console.error(error) // refused, or only the answer got lost: the server asks PayPal
-    }
-    checkPayment(orderID)
+    return checkPayment(orderID)
   }
 
   const deliverHandler = () => {
@@ -327,4 +319,7 @@ const OrderScreen = ({ match, history }) => {
   )
 }
 
-export default OrderScreen
+// A new screen for each order, so one order's payment never shows on another
+const OrderScreenById = (props) => <OrderScreen key={props.match.params.id} {...props} />
+
+export default OrderScreenById
