@@ -269,12 +269,11 @@ export const deleteUser = (id) => async (dispatch, getState) => {
 }
 
 export const updateUser = (user) => async (dispatch, getState) => {
+  dispatch({
+    type: USER_UPDATE_REQUEST,
+  })
+  const pending = getState().userUpdate
   try {
-    dispatch({
-      type: USER_UPDATE_REQUEST,
-    })
-    const pending = getState().userUpdate
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -303,6 +302,8 @@ export const updateUser = (user) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // Told by name: the form was left, and another one may be open or being saved
+    if (getState().userUpdate !== pending) return window.alert(`${user.name} was not saved: ${message}`)
     dispatch({
       type: USER_UPDATE_FAIL,
       payload: message,

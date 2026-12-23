@@ -37,8 +37,8 @@ const signIn = async (page, user) => {
   await page.goto('/robots.txt')
   await page.evaluate((u) => localStorage.setItem('userInfo', JSON.stringify(u)), user)
 }
-// Keeps the first matching answer back until the returned function is called
-const hold = async (page, method, path) => {
+// Keeps the first matching answer back until the returned function is called; with `error` it is a failure
+const hold = async (page, method, path, error) => {
   let release, taken
   const gate = new Promise((resolve) => (release = resolve))
   await page.route(
@@ -46,9 +46,9 @@ const hold = async (page, method, path) => {
     async (route) => {
       if (taken || route.request().method() !== method) return route.fallback()
       taken = true
-      const response = await route.fetch()
+      const answer = error ? { status: 500, json: { message: error } } : { response: await route.fetch() }
       await gate
-      await route.fulfill({ response })
+      await route.fulfill(answer)
     }
   )
   return async () => {
@@ -240,4 +240,79 @@ test('order: a slow answer to Place Order keeps what was put in the cart meanwhi
   await checkout()
   await expect(page).toHaveURL(/\/placeorder$/)
   await expect(page.locator('main')).toContainText(named('Soccer').name)
+})
+
+test('admin: a slow save that fails is told by name and does not disturb the next save', async ({ page }) => {
+  await signIn(page, admin)
+  const told = []
+  page.on('dialog', (dialog) => {
+    told.push(dialog.message())
+    return dialog.accept()
+  })
+  for (const [list, path, first, second] of [
+    ['productlist', 'products', { id: named('Yoga')._id, name: named('Yoga').name }, { id: named('Soccer')._id, name: named('Soccer').name }],
+    ['userlist', 'users', { id: bob._id, name: 'Bob' }, { id: ann._id, name: 'Ann' }],
+  ]) {
+    const row = (item) => page.locator('tr', { hasText: item.id }).locator('.btn:has(.fa-edit)').click()
+    await page.goto(`/admin/${list}`)
+    await row(first)
+    await expect(page.getByLabel('Name')).toHaveValue(first.name)
+    const fail = await hold(page, 'PUT', `/api/${path}/${first.id}`, 'The database is away')
+    await page.getByRole('button', { name: 'Update' }).click()
+    await page.getByRole('link', { name: 'Go Back' }).click()
+    await row(second)
+    await expect(page.getByLabel('Name')).toHaveValue(second.name)
+    const save = await hold(page, 'PUT', `/api/${path}/${second.id}`)
+    await page.getByRole('button', { name: 'Update' }).click()
+    await fail()
+    await expect(page.locator('.alert')).toHaveCount(0)
+    await save()
+    await expect(page).toHaveURL(new RegExp(`/admin/${list}$`))
+    expect(told.pop()).toBe(`${first.name} was not saved: The database is away`)
+  }
+})
+
+test('review: a slow failure does not disturb the review of the next product', async ({ page, request }) => {
+  const text = `Good ball ${Date.now()}`
+  await signIn(page, await join(request, `Rita${Date.now()}`))
+  await page.goto(`/product/${named('Tennis')._id}`)
+  const write = async (text) => {
+    await page.getByLabel('Rating').selectOption('4')
+    await page.getByLabel('Comment').fill(text)
+    await page.getByRole('button', { name: 'Submit' }).click()
+  }
+  const fail = await hold(page, 'POST', `/api/products/${named('Tennis')._id}/reviews`, 'The database is away')
+  await write('Good balls')
+  await page.getByRole('link', { name: 'Go Back' }).click()
+  await open(page, 'Soccer')
+  await expect(page.locator('h3')).toHaveText(named('Soccer').name)
+  const save = await hold(page, 'POST', `/api/products/${named('Soccer')._id}/reviews`)
+  await write(text)
+  await fail()
+  await expect(page.getByText('The database is away')).toHaveCount(0)
+  await save()
+  await expect(page.getByText('Review submitted successfully')).toBeVisible()
+  await expect(page.getByText(text)).toBeVisible()
+})
+
+test('review: leaving and coming back to the same product still shows it', async ({ page, request }) => {
+  const text = `Heavy enough ${Date.now()}`
+  await signIn(page, await join(request, `Rita${Date.now()}`))
+  await page.goto(`/product/${named('Dumbbell')._id}`)
+  await page.getByLabel('Rating').selectOption('5')
+  await page.getByLabel('Comment').fill(text)
+  // The shop gets to it only after the page was opened again
+  let post
+  await page.route('**/reviews', async (route) => {
+    await new Promise((resolve) => (post = resolve))
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Submit' }).click()
+  await page.getByRole('link', { name: 'Go Back' }).click()
+  await open(page, 'Dumbbell')
+  await expect(page.getByLabel('Comment')).toHaveValue('')
+  await expect(page.getByText(text)).toHaveCount(0)
+  post()
+  await expect(page.getByText('Review submitted successfully')).toBeVisible()
+  await expect(page.locator('p', { hasText: text })).toBeVisible()
 })

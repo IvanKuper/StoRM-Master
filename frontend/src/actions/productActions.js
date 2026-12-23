@@ -150,12 +150,11 @@ export const createProduct = () => async (dispatch, getState) => {
 }
 
 export const updateProduct = (product) => async (dispatch, getState) => {
+  dispatch({
+    type: PRODUCT_UPDATE_REQUEST,
+  })
+  const pending = getState().productUpdate
   try {
-    dispatch({
-      type: PRODUCT_UPDATE_REQUEST,
-    })
-    const pending = getState().productUpdate
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -188,6 +187,8 @@ export const updateProduct = (product) => async (dispatch, getState) => {
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // Told by name: the form was left, and another one may be open or being saved
+    if (getState().productUpdate !== pending) return window.alert(`${product.name} was not saved: ${message}`)
     dispatch({
       type: PRODUCT_UPDATE_FAIL,
       payload: message,
@@ -199,12 +200,16 @@ export const createProductReview = (productId, review) => async (
   dispatch,
   getState
 ) => {
+  dispatch({
+    type: PRODUCT_CREATE_REVIEW_REQUEST,
+  })
+  const pending = getState().productReviewCreate
+  // Another product was opened meanwhile (coming back to the same one is fine)
+  const isLate = () => {
+    const { loading, product } = getState().productDetails
+    return getState().productReviewCreate !== pending && (loading || product._id !== productId)
+  }
   try {
-    dispatch({
-      type: PRODUCT_CREATE_REVIEW_REQUEST,
-    })
-    const pending = getState().productReviewCreate
-
     const {
       userLogin: { userInfo },
     } = getState()
@@ -218,8 +223,7 @@ export const createProductReview = (productId, review) => async (
 
     await axios.post(`/api/products/${productId}/reviews`, review, config)
 
-    // Another product was opened meanwhile
-    if (getState().productReviewCreate !== pending) return
+    if (isLate()) return
     dispatch({
       type: PRODUCT_CREATE_REVIEW_SUCCESS,
     })
@@ -231,6 +235,7 @@ export const createProductReview = (productId, review) => async (
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    if (isLate()) return window.alert(`Your review was not saved: ${message}`)
     dispatch({
       type: PRODUCT_CREATE_REVIEW_FAIL,
       payload: message,
