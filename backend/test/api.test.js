@@ -249,8 +249,10 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
   const base = `http://127.0.0.1:${port}/api`
   const shop = spawn(process.execPath, ['backend/server.js'], {
     env: { ...process.env, MONGO_URI, DB_NAME, PORT: String(port), JWT_SECRET: 'test-secret', NODE_ENV: 'test', PAYPAL_CLIENT_ID: 'stub', PAYPAL_APP_SECRET: 'stub', PAYPAL_MERCHANT_ID: 'SHOP123', PAYPAL_API_URL: `http://127.0.0.1:${stub.address().port}` },
-    stdio: 'ignore',
+    stdio: ['ignore', 'ignore', 'pipe'],
   })
+  let log = ''
+  shop.stderr.on('data', (chunk) => (log += chunk))
   try {
     let up
     for (let i = 0; i < 60 && !up; i++) {
@@ -261,12 +263,12 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
 
     const first = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
     const second = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
-    const payment = (id, { orderId = first._id, payee = 'SHOP123', value = first.totalPrice.toFixed(2), currency_code = 'USD' } = {}) => {
+    const payment = (id, { orderId = first._id, payee = 'SHOP123', value = first.totalPrice.toFixed(2), currency_code = 'USD', status = 'COMPLETED', capture = 'COMPLETED' } = {}) => {
       const amount = { currency_code, value }
       payments[id] = {
         id,
-        status: 'COMPLETED',
-        purchase_units: [{ custom_id: orderId, payee: { merchant_id: payee }, amount, payments: { captures: [{ status: 'COMPLETED', amount }] } }],
+        status,
+        purchase_units: [{ custom_id: orderId, payee: { merchant_id: payee }, amount, payments: { captures: [{ status: capture, amount }] } }],
       }
     }
     const pay = (orderId, id) => api(`/orders/${orderId}/pay`, { method: 'PUT', token: alice, body: { id }, base })
@@ -291,6 +293,22 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     const again = await pay(second._id, 'GOOD')
     assert.equal(again.status, 400)
     assert.match(again.data.message, /already used/)
+
+    // 402 tells the buyer's page that no money is held, so it may offer to pay again; 400 does not.
+    payment('APPROVED', { orderId: second._id, status: 'APPROVED' })
+    for (const capture of ['DECLINED', 'FAILED', 'REFUNDED', 'PENDING']) payment(capture, { orderId: second._id, capture })
+    for (const id of ['APPROVED', 'DECLINED', 'FAILED', 'REFUNDED']) assert.equal((await pay(second._id, id)).status, 402, id)
+    assert.equal((await pay(second._id, 'PENDING')).status, 400)
+
+    // Paid twice, from two tabs: the shop owner can find the second payment in the log.
+    payment('SECOND')
+    assert.equal((await pay(first._id, 'SECOND')).status, 400)
+    payment('TAB1', { orderId: second._id })
+    payment('TAB2', { orderId: second._id })
+    const tabs = await Promise.all([pay(second._id, 'TAB1'), pay(second._id, 'TAB2')])
+    assert.deepEqual(tabs.map((r) => r.status).sort(), [200, 400])
+    const lost = tabs[0].status === 400 ? 'TAB1' : 'TAB2'
+    for (const id of ['SECOND', lost]) assert.match(log, new RegExp(`Second payment.*${id}`), id)
   } finally {
     shop.kill()
     stub.close()

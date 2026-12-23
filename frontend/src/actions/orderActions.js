@@ -52,10 +52,11 @@ export const createOrder = (order) => async (dispatch, getState) => {
     })
     localStorage.removeItem('cartItems')
   } catch (error) {
+    // Without an answer from the shop itself the order may exist; a second one would take the stock twice.
     const message =
       error.response && error.response.data.message
         ? error.response.data.message
-        : error.message
+        : 'The shop did not answer. Your order may have been saved: look under My Orders in your profile before you order again'
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
@@ -147,6 +148,7 @@ export const payOrder = (orderId, paymentResult) => async (
       type: ORDER_PAY_FAIL,
       payload: message,
     })
+    return error.response && error.response.status
   }
 }
 

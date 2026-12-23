@@ -22,7 +22,7 @@ const OrderScreen = ({ match, history }) => {
   const [sdkReady, setSdkReady] = useState(false)
   const [demoPay, setDemoPay] = useState(false)
   const [payUnavailable, setPayUnavailable] = useState(false)
-  // What PayPal answered: the money is taken, the shop still has to check it
+  // A PayPal payment the shop still has to check: the money may be taken
   // (kept in the browser, so that a reload does not offer to pay again)
   const paymentKey = `payment-${orderId}`
   const [payment, setPayment] = useState(() =>
@@ -101,21 +101,36 @@ const OrderScreen = ({ match, history }) => {
   }, [dispatch, orderId, successPay, successDeliver, order])
 
   // custom_id ties the payment to this order; the server checks it.
+  // invoice_id lets PayPal refuse a second payment, if the account blocks repeated invoices.
   const createPayPalOrder = (data, actions) =>
     actions.order.create({
       purchase_units: [
         {
           custom_id: order._id,
+          invoice_id: order._id,
           amount: { currency_code: 'USD', value: order.totalPrice.toFixed(2) },
         },
       ],
     })
 
-  const successPaymentHandler = (paymentResult) => {
-    const { id } = paymentResult
-    localStorage.setItem(paymentKey, JSON.stringify({ id }))
+  const checkPayment = async (id) => {
     setPayment({ id })
-    dispatch(payOrder(orderId, { id }))
+    // 402: the server asked PayPal and no money is held
+    if ((await dispatch(payOrder(orderId, { id }))) === 402) {
+      localStorage.removeItem(paymentKey)
+      setPayment(null)
+    }
+  }
+
+  const approveHandler = async ({ orderID }, actions) => {
+    // Saved before the money moves, so a lost answer or a closed tab does not lead to a second payment
+    localStorage.setItem(paymentKey, JSON.stringify({ id: orderID }))
+    try {
+      await actions.order.capture()
+    } catch (error) {
+      console.error(error) // refused, or only the answer got lost: the server asks PayPal
+    }
+    checkPayment(orderID)
   }
 
   const deliverHandler = () => {
@@ -236,7 +251,7 @@ const OrderScreen = ({ match, history }) => {
                   <Col>${Number(order.totalPrice).toFixed(2)}</Col>
                 </Row>
               </ListGroup.Item>
-              {!order.isPaid && (
+              {!order.isPaid && userInfo && order.user?._id === userInfo._id && (
                 <ListGroup.Item>
                   {loadingPay && <Loader />}
                   {errorPay && <Message variant='danger'>{errorPay}</Message>}
@@ -259,13 +274,14 @@ const OrderScreen = ({ match, history }) => {
                   ) : payment ? (
                     <>
                       <p className='small'>
-                        PayPal has your payment. Please do not pay again.
+                        PayPal may already have your payment. Please do not
+                        pay again.
                       </p>
                       <Button
                         type='button'
                         className='btn btn-block'
                         disabled={loadingPay}
-                        onClick={() => dispatch(payOrder(orderId, payment))}
+                        onClick={() => checkPayment(payment.id)}
                       >
                         Check the payment again
                       </Button>
@@ -280,7 +296,7 @@ const OrderScreen = ({ match, history }) => {
                   ) : (
                     <PayPalButton
                       createOrder={createPayPalOrder}
-                      onSuccess={successPaymentHandler}
+                      onApprove={approveHandler}
                     />
                   )}
                 </ListGroup.Item>

@@ -37,6 +37,13 @@ const getPayPalOrder = async (paypalOrderId) => {
   return res.json()
 }
 
+// PayPal holds no money for this payment: never finished, refused by the bank, or given back.
+const noMoneyHeld = (paypalOrder) =>
+  paypalOrder.status !== 'COMPLETED' ||
+  ['DECLINED', 'FAILED', 'REFUNDED'].includes(
+    paypalOrder.purchase_units?.[0]?.payments?.captures?.[0]?.status
+  )
+
 // Returns an error message, or null when the PayPal order pays this order in full.
 const checkPayPalOrder = (paypalOrder, order) => {
   if (paypalOrder.status !== 'COMPLETED') return 'Payment not completed'
@@ -71,4 +78,4 @@ const isPayPalConfigured = () => keys().some(Boolean)
 // Only with all three can a payment be checked, so only then may the button take money.
 const isPayPalReady = () => keys().every(Boolean)
 
-export { getPayPalOrder, checkPayPalOrder, isPayPalConfigured, isPayPalReady }
+export { getPayPalOrder, checkPayPalOrder, noMoneyHeld, isPayPalConfigured, isPayPalReady }

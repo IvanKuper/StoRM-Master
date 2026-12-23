@@ -6,6 +6,7 @@ import calcPrices from '../utils/calcPrices.js'
 import {
   getPayPalOrder,
   checkPayPalOrder,
+  noMoneyHeld,
   isPayPalConfigured,
 } from '../utils/paypal.js'
 
@@ -133,6 +134,17 @@ const getOrderById = asyncHandler(async (req, res) => {
   res.json(order)
 })
 
+const answerAlreadyPaid = (res, order, paymentId) => {
+  // The buyer asks again because the first answer got lost
+  if (paymentId && paymentId === order.paymentResult.id) return res.json(order)
+  // shortcut: a second payment is only written to the log and refunded by hand; save it on the order if this becomes a real shop.
+  if (isPayPalConfigured() && paymentId) {
+    console.error('Second payment for paid order %s, check PayPal and refund: %j', order._id, paymentId)
+  }
+  res.status(400)
+  throw new Error('Order already paid')
+}
+
 // @desc    Update order to paid
 // @route   PUT /api/orders/:id/pay
 // @access  Private (owner)
@@ -143,14 +155,7 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
     res.status(404)
     throw new Error('Order not found')
   }
-  if (order.isPaid) {
-    // The buyer asks again because the first answer got lost
-    if (req.body?.id && req.body.id === order.paymentResult.id) {
-      return res.json(order)
-    }
-    res.status(400)
-    throw new Error('Order already paid')
-  }
+  if (order.isPaid) return answerAlreadyPaid(res, order, req.body?.id)
 
   let paymentResult
   if (!isPayPalConfigured()) {
@@ -183,6 +188,11 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
       console.error(error)
       res.status(502)
       throw new Error('Could not verify the payment with PayPal')
+    }
+    // 402 tells the buyer's page that it may offer to pay again
+    if (noMoneyHeld(paypalOrder)) {
+      res.status(402)
+      throw new Error('The payment did not go through. You can try to pay again')
     }
     const problem = checkPayPalOrder(paypalOrder, order)
     if (problem) {
@@ -218,8 +228,7 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
     throw error
   }
   if (!updatedOrder) {
-    res.status(400)
-    throw new Error('Order already paid')
+    return answerAlreadyPaid(res, await Order.findById(order._id), paymentResult.id)
   }
 
   res.json(updatedOrder)

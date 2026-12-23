@@ -64,6 +64,26 @@ const newOrder = (request, user = buyer) =>
     paymentMethod: 'PayPal',
   })
 
+// Stands in for the PayPal script: a button that creates a payment and takes the money ("ok"),
+// loses the answer ("lost") or never answers ("hangs").
+const fakePayPal = async (page, capture = 'ok') => {
+  await page.addInitScript((capture) => {
+    const answers = {
+      ok: async () => ({ id: 'PAID1' }),
+      lost: async () => { throw new Error('Network Error') },
+      hangs: () => new Promise(() => {}),
+    }
+    const pay = async (props) => {
+      await props.createOrder({}, { order: { create: async (body) => (window.payPalOrder = body) } })
+      await props.onApprove({ orderID: 'PAID1' }, { order: { capture: answers[capture] } })
+    }
+    window.paypal = {
+      Buttons: { driver: (_, { React }) => (props) => React.createElement('button', { onClick: () => pay(props) }, 'Fake PayPal') },
+    }
+  }, capture)
+  await page.route('**/api/config/paypal', (route) => route.fulfill({ body: 'stub' }))
+}
+
 test('a double click on Place Order makes one order', async ({ page, request }) => {
   const count = async () => (await api(request, 'GET', '/orders/myorders', buyer)).length
   const before = await count()
@@ -148,20 +168,7 @@ test('a refused payment is explained', async ({ page, request }) => {
 test('PayPal took the money but the shop could not check it: check again, never pay twice', async ({ page, request }) => {
   const order = await newOrder(request)
   await enter(page, buyer)
-  // Stands in for the PayPal script: a button that reports a finished payment.
-  await page.addInitScript(() => {
-    window.paypal = {
-      Buttons: {
-        driver: (_, { React }) => (props) =>
-          React.createElement(
-            'button',
-            { onClick: () => props.onApprove({}, { order: { capture: async () => ({ id: 'PAID1' }) } }) },
-            'Fake PayPal'
-          ),
-      },
-    }
-  })
-  await page.route('**/api/config/paypal', (route) => route.fulfill({ body: 'stub' }))
+  await fakePayPal(page)
   const sent = []
   await page.route('**/pay', (route) => {
     sent.push(route.request().postDataJSON().id)
@@ -178,6 +185,64 @@ test('PayPal took the money but the shop could not check it: check again, never 
   await expect(page.getByRole('button', { name: 'Fake PayPal' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Check the payment again' }).click()
   await expect.poll(() => sent).toEqual(['PAID1', 'PAID1'])
+})
+
+test('PayPal refused the payment: the buyer is told and can pay again', async ({ page, request }) => {
+  const order = await newOrder(request)
+  await enter(page, buyer)
+  await fakePayPal(page)
+  await page.route('**/pay', (route) => route.fulfill({ status: 402, json: { message: 'The payment did not go through' } }))
+  await page.goto(`/order/${order._id}`)
+  await page.getByRole('button', { name: 'Fake PayPal' }).click()
+  await expect(page.getByText('The payment did not go through')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fake PayPal' })).toBeVisible()
+  // PayPal can refuse a second payment for the same invoice
+  expect(await page.evaluate(() => window.payPalOrder.purchase_units[0].invoice_id)).toBe(order._id)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Fake PayPal' })).toBeVisible()
+})
+
+for (const capture of ['lost', 'hangs']) {
+  test(`PayPal's answer ${capture}: the shop checks the payment before it offers to pay again`, async ({ page, request }) => {
+    const order = await newOrder(request)
+    await enter(page, buyer)
+    await fakePayPal(page, capture)
+    const sent = []
+    await page.route('**/pay', (route) => {
+      sent.push(route.request().postDataJSON().id)
+      return route.fulfill({ status: 502, json: { message: 'Could not verify the payment with PayPal' } })
+    })
+    await page.goto(`/order/${order._id}`)
+    await page.getByRole('button', { name: 'Fake PayPal' }).click()
+    if (capture === 'hangs') {
+      await page.waitForFunction(() => window.payPalOrder)
+      await page.reload()
+      await page.getByRole('button', { name: 'Check the payment again' }).click()
+    }
+    await expect.poll(() => sent).toEqual(['PAID1'])
+    await expect(page.getByText('Please do not pay again')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Fake PayPal' })).toHaveCount(0)
+  })
+}
+
+test('an admin is not asked to pay for a customer', async ({ page, request }) => {
+  const order = await newOrder(request)
+  await enter(page, admin)
+  await page.goto(`/order/${order._id}`)
+  await expect(page.getByText('Not Paid')).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('button', { name: 'Pay now (demo)' })).toHaveCount(0)
+})
+
+test('the answer to Place Order got lost: the buyer is sent to look for the order first', async ({ page }) => {
+  await enter(page, buyer, [[named('Yoga'), 1]])
+  await page.route('**/api/orders', async (route) => {
+    await route.fetch() // saved
+    await route.abort()
+  })
+  await toPlaceOrder(page)
+  await page.getByRole('button', { name: 'Place Order' }).click()
+  await expect(page.getByText(/may have been saved.*My Orders/)).toBeVisible()
 })
 
 test('an admin can open the order of a deleted user', async ({ page, request }) => {
