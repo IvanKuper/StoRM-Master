@@ -36,7 +36,13 @@ const getPayPalOrder = async (paypalOrderId) => {
   // Forgotten by PayPal because it was never finished. A payment we took is not in doubt here: only this server takes them.
   if (res.status === 404) return { status: 'VOIDED' }
   if (!res.ok) throw new Error('PayPal did not return the payment')
-  return res.json()
+  return withStatus(await res.json())
+}
+
+// Without a status nobody knows if the money was taken, so it must not pass for "not taken"
+const withStatus = (answer) => {
+  if (!answer?.status) throw new Error('PayPal sent an answer without a status')
+  return answer
 }
 
 // Takes the money of a payment the buyer approved. PayPal takes each payment at most once.
@@ -46,15 +52,19 @@ const capturePayPalOrder = async (paypalOrder) => {
     `${apiUrl()}/v2/checkout/orders/${encodeURIComponent(paypalOrder.id)}/capture`,
     {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
       signal: AbortSignal.timeout(30000),
     }
   )
-  // Refused by the bank, or already taken by a request at the same moment: the payment itself says which
+  // Refused by the bank, or already taken: the payment itself says which
   if (res.status === 422) return getPayPalOrder(paypalOrder.id)
   if (!res.ok) throw new Error('PayPal did not confirm the payment')
-  const taken = await res.json()
-  // PayPal's short answer does not repeat what was bought
+  const taken = withStatus(await res.json())
+  // A short answer does not repeat what was bought
   const unit = { ...paypalOrder.purchase_units[0], ...taken.purchase_units?.[0] }
   return { ...paypalOrder, ...taken, purchase_units: [unit] }
 }

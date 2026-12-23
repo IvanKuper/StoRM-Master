@@ -139,7 +139,7 @@ const getOrderById = asyncHandler(async (req, res) => {
 const answerAlreadyPaid = (res, order, paymentId) => {
   // The buyer asks again because the first answer got lost
   if (paymentId && paymentId === order.paymentResult.id) return res.json(order)
-  // An approved second payment is never taken. Only two at the same moment, or one whose answer got lost, can both be.
+  // An approved second payment is never taken, but the first may be a payment whose answer got lost.
   // shortcut: that one is written to the log and refunded by hand; save it on the order if this becomes a real shop.
   if (isPayPalConfigured() && paymentId) {
     console.error('Second payment for paid order %s, check in PayPal if it needs a refund: %j', order._id, paymentId)
@@ -151,7 +151,22 @@ const answerAlreadyPaid = (res, order, paymentId) => {
 // @desc    Update order to paid
 // @route   PUT /api/orders/:id/pay
 // @access  Private (owner)
+// One request at a time for each order: the next one starts when it is known whether the money was taken.
+// shortcut: kept in memory, enough for one server; lock in the database when there are more.
+const paying = new Map()
 const updateOrderToPaid = asyncHandler(async (req, res) => {
+  const key = req.params.id.toLowerCase()
+  const turn = (paying.get(key) || Promise.resolve()).then(() => settlePayment(req, res))
+  const done = turn.catch(() => {})
+  paying.set(key, done)
+  try {
+    await turn
+  } finally {
+    if (paying.get(key) === done) paying.delete(key)
+  }
+})
+
+const settlePayment = async (req, res) => {
   const order = await Order.findById(req.params.id)
 
   if (!order || !order.user.equals(req.user._id)) {
@@ -193,7 +208,7 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
         if (!refused) paypalOrder = await capturePayPalOrder(paypalOrder)
       }
     } catch (error) {
-      console.error(error)
+      console.error('Payment %s for order %s:', paypalOrderId, order._id, error)
       res.status(502)
       throw new Error('Could not verify the payment with PayPal')
     }
@@ -240,7 +255,7 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
   }
 
   res.json(updatedOrder)
-})
+}
 
 // @desc    Update order to delivered
 // @route   PUT /api/orders/:id/deliver

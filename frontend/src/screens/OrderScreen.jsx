@@ -121,8 +121,10 @@ const OrderScreen = ({ match, history }) => {
   // The buyer approved; the server takes the money. The id is saved first, so a lost answer
   // or a closed tab does not lead to a second payment.
   const approveHandler = ({ orderID }) => {
-    localStorage.setItem(paymentKey, JSON.stringify({ id: orderID }))
-    return checkPayment(orderID)
+    // Another tab may wait for a check of its own payment: that one first, this one is then not taken
+    const { id } = JSON.parse(localStorage.getItem(paymentKey)) || { id: orderID }
+    localStorage.setItem(paymentKey, JSON.stringify({ id }))
+    return checkPayment(id)
   }
 
   const deliverHandler = () => {
@@ -286,10 +288,13 @@ const OrderScreen = ({ match, history }) => {
                   ) : !sdkReady ? (
                     <Loader />
                   ) : (
-                    <PayPalButton
-                      createOrder={createPayPalOrder}
-                      onApprove={approveHandler}
-                    />
+                    // Hidden, not removed: PayPal's window still belongs to it
+                    <div className={loadingPay ? 'd-none' : undefined}>
+                      <PayPalButton
+                        createOrder={createPayPalOrder}
+                        onApprove={approveHandler}
+                      />
+                    </div>
                   )}
                 </ListGroup.Item>
               )}

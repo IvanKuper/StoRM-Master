@@ -197,6 +197,28 @@ test('PayPal refused the payment: the buyer is told and can pay again', async ({
   await expect(page.getByRole('button', { name: 'Fake PayPal' })).toBeVisible()
 })
 
+test('a payment that waits for a check in another tab is settled before a new one is sent', async ({ page, request }) => {
+  const order = await newOrder(request)
+  await enter(page, buyer)
+  await fakePayPal(page)
+  const sent = []
+  let answer
+  await page.route('**/pay', async (route) => {
+    sent.push(route.request().postDataJSON().id)
+    await new Promise((r) => (answer = r))
+    await route.fulfill({ status: 402, json: { message: 'The payment did not go through' } })
+  })
+  await page.goto(`/order/${order._id}`)
+  const button = page.getByRole('button', { name: 'Fake PayPal' })
+  await expect(button).toBeVisible()
+  await page.evaluate((id) => localStorage.setItem(`payment-${id}`, '{"id":"OTHERTAB"}'), order._id)
+  await button.click()
+  await expect.poll(() => sent).toEqual(['OTHERTAB'])
+  await expect(button).toBeHidden() // no second click while the shop is asking
+  answer()
+  await expect(button).toBeVisible()
+})
+
 test('Back from another order still remembers the payment that waits for a check', async ({ page, request }) => {
   const [waiting, other] = [await newOrder(request), await newOrder(request)]
   await enter(page, buyer)

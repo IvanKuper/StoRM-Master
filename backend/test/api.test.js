@@ -246,13 +246,17 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     const found = payments[id]
     if (!found) return answer(404, {})
     if (!capture) return answer(200, found)
-    if (found.refuse || found.status !== 'APPROVED') return answer(422, { name: 'UNPROCESSABLE_ENTITY' })
+    if (found.refuse || found.busy || found.status !== 'APPROVED') return answer(422, { name: 'UNPROCESSABLE_ENTITY' })
+    if (found.unclear) return answer(200, {})
     captured.push(id)
-    const [unit] = found.purchase_units
-    unit.payments = { captures: [{ status: 'COMPLETED', amount: unit.amount }] }
-    found.status = 'COMPLETED'
-    // Like PayPal's short answer: what was bought is not repeated
-    answer(201, { id, status: 'COMPLETED', purchase_units: [{ payments: unit.payments }] })
+    found.busy = true // until the money is taken, reading the payment still says APPROVED
+    setTimeout(() => {
+      const [unit] = found.purchase_units
+      unit.payments = { captures: [{ status: 'COMPLETED', amount: unit.amount }] }
+      found.status = 'COMPLETED'
+      // Like PayPal's short answer: what was bought is not repeated
+      answer(201, { id, status: 'COMPLETED', purchase_units: [{ payments: unit.payments }] })
+    }, 300)
   })
   await new Promise((r) => stub.listen(0, '127.0.0.1', r))
   const port = PORT - 300
@@ -323,11 +327,25 @@ test('PayPal payment: right payee, amount, currency and order, and only once', a
     // One approved payment sent twice at once is taken once.
     const third = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
     payment('TWICE', { orderId: third._id, status: 'APPROVED' })
-    await Promise.all([pay(third._id, 'TWICE'), pay(third._id, 'TWICE')])
-    assert.equal((await pay(third._id, 'TWICE')).status, 200)
+    const twice = await Promise.all([pay(third._id, 'TWICE'), pay(third._id.toUpperCase(), 'TWICE')])
+    assert.deepEqual(twice.map((r) => r.status), [200, 200])
     assert.deepEqual(captured, ['TWICE'])
 
-    // Two tabs at the same moment: whatever PayPal took for the losing one is in the log for a refund.
+    // Two payments approved in two tabs at the same moment: only one is taken.
+    const fourth = (await order([{ product: byName('Yoga')._id, qty: 1 }])).data
+    payment('LEFT', { orderId: fourth._id, status: 'APPROVED' })
+    payment('RIGHT', { orderId: fourth._id, status: 'APPROVED' })
+    const both = await Promise.all([pay(fourth._id, 'LEFT'), pay(fourth._id, 'RIGHT')])
+    assert.deepEqual(both.map((r) => r.status).sort(), [200, 400])
+    assert.equal(captured.length, 2)
+
+    // An answer that does not say what happened is not "no money taken", and the log names the payment.
+    payment('UNCLEAR', { orderId: second._id, status: 'APPROVED' })
+    payments.UNCLEAR.unclear = true
+    assert.equal((await pay(second._id, 'UNCLEAR')).status, 502)
+    assert.match(log, new RegExp(`UNCLEAR.*${second._id}`))
+
+    // Two payments whose money is already taken: the one that lost is in the log for a refund.
     payment('TAB1', { orderId: second._id })
     payment('TAB2', { orderId: second._id })
     const tabs = await Promise.all([pay(second._id, 'TAB1'), pay(second._id, 'TAB2')])
