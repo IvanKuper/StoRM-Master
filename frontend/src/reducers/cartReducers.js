@@ -47,7 +47,7 @@ export const cartReducer = (
     case CART_CLEAR_ITEMS:
       return {
         ...state,
-        cartItems: [],
+        cartItems: state.cartItems.filter((x) => !action.payload.includes(x.product)),
       }
     default:
       return state

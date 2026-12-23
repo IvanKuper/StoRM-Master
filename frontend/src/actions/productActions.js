@@ -25,20 +25,24 @@ import {
 import { logout } from './userActions'
 
 export const listProducts = (keyword = '', pageNumber = '') => async (
-  dispatch
+  dispatch,
+  getState
 ) => {
+  dispatch({ type: PRODUCT_LIST_REQUEST })
+  // A newer request replaces this state; the answer to the older one is then dropped.
+  const pending = getState().productList
   try {
-    dispatch({ type: PRODUCT_LIST_REQUEST })
-
     const { data } = await axios.get(
       `/api/products?keyword=${encodeURIComponent(keyword)}&pageNumber=${pageNumber}`
     )
 
+    if (getState().productList !== pending) return
     dispatch({
       type: PRODUCT_LIST_SUCCESS,
       payload: data,
     })
   } catch (error) {
+    if (getState().productList !== pending) return
     dispatch({
       type: PRODUCT_LIST_FAIL,
       payload:
@@ -49,17 +53,19 @@ export const listProducts = (keyword = '', pageNumber = '') => async (
   }
 }
 
-export const listProductDetails = (id) => async (dispatch) => {
+export const listProductDetails = (id) => async (dispatch, getState) => {
+  dispatch({ type: PRODUCT_DETAILS_REQUEST })
+  const pending = getState().productDetails
   try {
-    dispatch({ type: PRODUCT_DETAILS_REQUEST })
-
     const { data } = await axios.get(`/api/products/${id}`)
 
+    if (getState().productDetails !== pending) return
     dispatch({
       type: PRODUCT_DETAILS_SUCCESS,
       payload: data,
     })
   } catch (error) {
+    if (getState().productDetails !== pending) return
     dispatch({
       type: PRODUCT_DETAILS_FAIL,
       payload:
@@ -148,6 +154,7 @@ export const updateProduct = (product) => async (dispatch, getState) => {
     dispatch({
       type: PRODUCT_UPDATE_REQUEST,
     })
+    const pending = getState().productUpdate
 
     const {
       userLogin: { userInfo },
@@ -166,6 +173,8 @@ export const updateProduct = (product) => async (dispatch, getState) => {
       config
     )
 
+    // The form was left meanwhile; another one may be open
+    if (getState().productUpdate !== pending) return
     dispatch({
       type: PRODUCT_UPDATE_SUCCESS,
       payload: data,
@@ -194,6 +203,7 @@ export const createProductReview = (productId, review) => async (
     dispatch({
       type: PRODUCT_CREATE_REVIEW_REQUEST,
     })
+    const pending = getState().productReviewCreate
 
     const {
       userLogin: { userInfo },
@@ -208,6 +218,8 @@ export const createProductReview = (productId, review) => async (
 
     await axios.post(`/api/products/${productId}/reviews`, review, config)
 
+    // Another product was opened meanwhile
+    if (getState().productReviewCreate !== pending) return
     dispatch({
       type: PRODUCT_CREATE_REVIEW_SUCCESS,
     })

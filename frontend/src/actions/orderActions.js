@@ -47,11 +47,12 @@ export const createOrder = (order) => async (dispatch, getState) => {
       type: ORDER_CREATE_SUCCESS,
       payload: data,
     })
+    // Only what was ordered: the buyer may have added more while waiting
     dispatch({
       type: CART_CLEAR_ITEMS,
-      payload: data,
+      payload: order.orderItems.map((item) => item.product),
     })
-    localStorage.removeItem('cartItems')
+    localStorage.setItem('cartItems', JSON.stringify(getState().cart.cartItems))
   } catch (error) {
     // Without an answer from the shop itself the order may exist; a second one would take the stock twice.
     const message =

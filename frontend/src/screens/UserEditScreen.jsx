@@ -6,7 +6,7 @@ import Message from '../components/Message'
 import Loader from '../components/Loader'
 import FormContainer from '../components/FormContainer'
 import { getUserDetails, updateUser } from '../actions/userActions'
-import { USER_UPDATE_RESET } from '../constants/userConstants'
+import { USER_DETAILS_RESET, USER_UPDATE_RESET } from '../constants/userConstants'
 
 const UserEditScreen = ({ match, history }) => {
   const userId = match.params.id
@@ -41,6 +41,15 @@ const UserEditScreen = ({ match, history }) => {
       }
     }
   }, [dispatch, history, userId, user, successUpdate])
+
+  // Leaving: a late answer must not close the next form, and the profile page must not show this user
+  useEffect(
+    () => () => {
+      dispatch({ type: USER_UPDATE_RESET })
+      dispatch({ type: USER_DETAILS_RESET })
+    },
+    [dispatch, userId]
+  )
 
   const submitHandler = (e) => {
     e.preventDefault()

@@ -23,9 +23,13 @@ const putInCart = (data, qty) => (dispatch, getState) => {
   localStorage.setItem('cartItems', JSON.stringify(getState().cart.cartItems))
 }
 
+// The last choice for each product: a slow answer to an earlier one, or to an item removed since, is dropped.
+const lastChoice = {}
+
 export const addToCart = (id, qty) => async (dispatch) => {
+  const choice = (lastChoice[id] = {})
   const { data } = await axios.get(`/api/products/${id}`)
-  dispatch(putInCart(data, qty))
+  if (lastChoice[id] === choice) dispatch(putInCart(data, qty))
 }
 
 // The cart is kept in the browser, so its prices and stock can be days old.
@@ -45,6 +49,7 @@ export const refreshCart = () => (dispatch, getState) =>
   )
 
 export const removeFromCart = (id) => (dispatch, getState) => {
+  delete lastChoice[id]
   dispatch({
     type: CART_REMOVE_ITEM,
     payload: id,
