@@ -9,6 +9,9 @@ node_modules/
 # testing
 /coverage
 
+# product photos uploaded while running locally
+/uploads
+
 # production
 /frontend/build
 
@@ -24,3 +27,5 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .vscode/settings.json
+test-results/
+playwright-report/

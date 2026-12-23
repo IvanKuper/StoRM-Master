@@ -24,7 +24,8 @@ const ProfileScreen = ({ location, history }) => {
   const { userInfo } = userLogin;
 
   const userUpdateProfile = useSelector((state) => state.userUpdateProfile);
-  const { success } = userUpdateProfile;
+  const { success, error: errorUpdate } = userUpdateProfile;
+  const [saved, setSaved] = useState(false);
 
   const orderListMy = useSelector((state) => state.orderListMy);
   const { loading: loadingOrders, error: errorOrders, orders } = orderListMy;
@@ -34,6 +35,7 @@ const ProfileScreen = ({ location, history }) => {
       history.push("/login");
     } else {
       if (!user || !user.name || success) {
+        if (success) setSaved(true);
         dispatch({ type: USER_UPDATE_PROFILE_RESET });
         dispatch(getUserDetails("profile"));
         dispatch(listMyOrders());
@@ -46,6 +48,8 @@ const ProfileScreen = ({ location, history }) => {
 
   const submitHandler = (e) => {
     e.preventDefault();
+    setMessage(null);
+    setSaved(false);
     if (password !== confirmPassword) {
       setMessage("Passwords do not match");
     } else {
@@ -58,8 +62,8 @@ const ProfileScreen = ({ location, history }) => {
       <Col md={3}>
         <h2>User Profile</h2>
         {message && <Message variant="danger">{message}</Message>}
-        {}
-        {success && <Message variant="success">Profile Updated</Message>}
+        {errorUpdate && <Message variant="danger">{errorUpdate}</Message>}
+        {saved && <Message variant="success">Profile Updated</Message>}
         {loading ? (
           <Loader />
         ) : error ? (
@@ -122,7 +126,7 @@ const ProfileScreen = ({ location, history }) => {
           <Table striped bordered hover responsive className="table-sm">
             <thead>
               <tr>
-                <th>ID</th>
+                <th className="d-none d-sm-table-cell">ID</th>
                 <th>DATE</th>
                 <th>TOTAL</th>
                 <th>PAID</th>
@@ -133,21 +137,21 @@ const ProfileScreen = ({ location, history }) => {
             <tbody>
               {orders.map((order) => (
                 <tr key={order._id}>
-                  <td>{order._id}</td>
+                  <td className="d-none d-sm-table-cell">{order._id}</td>
                   <td>{order.createdAt.substring(0, 10)}</td>
                   <td>${Number(order.totalPrice).toFixed(2)}</td>
                   <td>
                     {order.isPaid ? (
                       order.paidAt.substring(0, 10)
                     ) : (
-                      <i className="fas fa-times" style={{ color: "red" }}></i>
+                      <i role="img" aria-label="No" className="fas fa-times" style={{ color: "red" }}></i>
                     )}
                   </td>
                   <td>
                     {order.isDelivered ? (
                       order.deliveredAt.substring(0, 10)
                     ) : (
-                      <i className="fas fa-times" style={{ color: "red" }}></i>
+                      <i role="img" aria-label="No" className="fas fa-times" style={{ color: "red" }}></i>
                     )}
                   </td>
                   <td>

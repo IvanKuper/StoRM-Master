@@ -95,25 +95,29 @@ const ProductListScreen = ({ history, match }) => {
           <Table striped bordered hover responsive className='table-sm'>
             <thead>
               <tr>
-                <th>ID</th>
+                <th className='d-none d-sm-table-cell'>ID</th>
                 <th>NAME</th>
                 <th>PRICE</th>
-                <th>CATEGORY</th>
-                <th>BRAND</th>
+                <th className='d-none d-sm-table-cell'>CATEGORY</th>
+                <th className='d-none d-sm-table-cell'>BRAND</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {products.map((product) => (
                 <tr key={product._id}>
-                  <td>{product._id}</td>
+                  <td className='d-none d-sm-table-cell'>{product._id}</td>
                   <td>{product.name}</td>
                   <td>${product.price}</td>
-                  <td>{product.category}</td>
-                  <td>{product.brand}</td>
+                  <td className='d-none d-sm-table-cell'>{product.category}</td>
+                  <td className='d-none d-sm-table-cell'>{product.brand}</td>
                   <td>
                     <LinkContainer to={`/admin/product/${product._id}/edit`}>
-                      <Button variant='light' className='btn-sm'>
+                      <Button
+                        variant='light'
+                        className='btn-sm'
+                        aria-label={`Edit ${product.name}`}
+                      >
                         <i className='fas fa-edit'></i>
                       </Button>
                     </LinkContainer>
@@ -121,6 +125,7 @@ const ProductListScreen = ({ history, match }) => {
                       variant='danger'
                       className='btn-sm'
                       onClick={() => deleteHandler(product._id)}
+                      aria-label={`Delete ${product.name}`}
                     >
                       <i className='fas fa-trash'></i>
                     </Button>

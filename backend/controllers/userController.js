@@ -9,7 +9,34 @@ const credentials = (req, res) => {
     res.status(400)
     throw new Error('Email and password are required')
   }
-  return { email, password }
+  return { email: email.trim(), password }
+}
+
+// Emails are stored in lower case, but older accounts may have capitals: exact spelling first, then any.
+// shortcut: the second search reads all users; add an index with this collation when there are thousands.
+const findByEmail = async (email) =>
+  (await User.findOne({ email })) ||
+  User.findOne({ email }).collation({ locale: 'en', strength: 2 })
+
+const validEmail = (email, res) => {
+  // The length comes first: the pattern is slow on a huge text.
+  if (
+    typeof email !== 'string' ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  ) {
+    res.status(400)
+    throw new Error('Enter a valid email address')
+  }
+  return email.trim().toLowerCase()
+}
+
+const validPassword = (password, res) => {
+  if (typeof password !== 'string' || password.length < 8) {
+    res.status(400)
+    throw new Error('Password must be at least 8 characters')
+  }
+  return password
 }
 
 // @desc    Auth user & get token
@@ -18,7 +45,7 @@ const credentials = (req, res) => {
 const authUser = asyncHandler(async (req, res) => {
   const { email, password } = credentials(req, res)
 
-  const user = await User.findOne({ email })
+  const user = await findByEmail(email)
 
   if (user && (await user.matchPassword(password))) {
     res.json({
@@ -45,7 +72,10 @@ const registerUser = asyncHandler(async (req, res) => {
     throw new Error('Name is required')
   }
 
-  const userExists = await User.findOne({ email })
+  const newEmail = validEmail(email, res)
+  validPassword(password, res)
+
+  const userExists = await findByEmail(email)
 
   if (userExists) {
     res.status(400)
@@ -54,7 +84,7 @@ const registerUser = asyncHandler(async (req, res) => {
 
   const user = await User.create({
     name,
-    email,
+    email: newEmail,
     password,
   })
 
@@ -99,10 +129,11 @@ const updateUserProfile = asyncHandler(async (req, res) => {
 
   if (user) {
     user.name = req.body.name || user.name
-    user.email = req.body.email || user.email
-    if (req.body.password) {
-      user.password = req.body.password
+    // The forms always send the email; one that was not changed is left as it is.
+    if (req.body.email && req.body.email !== user.email) {
+      user.email = validEmail(req.body.email, res)
     }
+    if (req.body.password) user.password = validPassword(req.body.password, res)
 
     const updatedUser = await user.save()
 
@@ -134,6 +165,10 @@ const deleteUser = asyncHandler(async (req, res) => {
   const user = await User.findById(req.params.id)
 
   if (user) {
+    if (user._id.equals(req.user._id)) {
+      res.status(400)
+      throw new Error('You cannot delete your own account')
+    }
     await user.deleteOne()
     res.json({ message: 'User removed' })
   } else {
@@ -164,7 +199,14 @@ const updateUser = asyncHandler(async (req, res) => {
 
   if (user) {
     user.name = req.body.name || user.name
-    user.email = req.body.email || user.email
+    // The forms always send the email; one that was not changed is left as it is.
+    if (req.body.email && req.body.email !== user.email) {
+      user.email = validEmail(req.body.email, res)
+    }
+    if (user._id.equals(req.user._id) && req.body.isAdmin !== true) {
+      res.status(400)
+      throw new Error('You cannot remove your own admin rights')
+    }
     user.isAdmin = req.body.isAdmin
 
     const updatedUser = await user.save()

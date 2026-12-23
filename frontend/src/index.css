@@ -168,3 +168,18 @@ footer h2, footer h3 { color: #f1f1f1; }
 .demo-note { font-size: 14px; color: #b5b5b5; margin: .25rem 0 1rem; }
 
 @media (max-width: 576px) { footer img.w-25 { width: 60% !important; } }
+
+/* long names and order numbers stay inside their box */
+main h1, main h3 { overflow-wrap: break-word; }
+.list-group-item h3 { font-size: 1.35rem; letter-spacing: 0; }
+@media (max-width: 900px) { .carousel-caption { padding-top: .5rem; } .carousel-caption h2 { font-size: .9rem; } }
+/* links inside a sentence need more than a color */
+form + .row a, .alert a { text-decoration: underline; }
+
+/* phones: the tables keep their buttons on the screen (the long ID columns are hidden there) */
+@media (max-width: 575.98px) {
+  .table-sm th, .table-sm td { padding-left: .3rem; padding-right: .3rem; letter-spacing: 0; }
+  .table-sm th { font-size: .7rem; }
+  .table-sm td a[href^="mailto"] { overflow-wrap: anywhere; }
+  .table-sm .btn-sm { padding-left: .6rem; padding-right: .6rem; }
+}

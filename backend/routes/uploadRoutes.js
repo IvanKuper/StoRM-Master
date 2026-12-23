@@ -5,9 +5,7 @@ import { protect, admin } from '../middleware/authMiddleware.js'
 const router = express.Router()
 
 const storage = multer.diskStorage({
-  destination(req, file, cb) {
-    cb(null, 'uploads/')
-  },
+  destination: 'uploads/', // as text, so multer creates the folder
   filename(req, file, cb) {
     cb(
       null,
@@ -17,9 +15,8 @@ const storage = multer.diskStorage({
 })
 
 function checkFileType(file, cb) {
-  const filetypes = /jpg|jpeg|png/
-  const extname = filetypes.test(path.extname(file.originalname).toLowerCase())
-  const mimetype = filetypes.test(file.mimetype)
+  const extname = /^\.(jpg|jpeg|png)$/i.test(path.extname(file.originalname))
+  const mimetype = /^image\/(jpg|jpeg|png)$/.test(file.mimetype)
 
   if (extname && mimetype) {
     return cb(null, true)

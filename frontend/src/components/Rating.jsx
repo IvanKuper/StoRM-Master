@@ -3,6 +3,7 @@ import React from 'react'
 const Rating = ({ value, text, color }) => {
   return (
     <div className='rating'>
+      <span className='sr-only'>{value} out of 5 stars</span>
       <span>
         <i
           style={{ color }}

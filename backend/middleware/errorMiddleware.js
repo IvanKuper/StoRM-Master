@@ -5,6 +5,10 @@ const notFound = (req, res, next) => {
 }
 
 const errorHandler = (err, req, res, next) => {
+  // The unique index on users refused it
+  if (err.code === 11000 && err.keyPattern?.email) {
+    err = Object.assign(new Error('This email is already in use'), { status: 400 })
+  }
   // Bad input caught by Mongoose or multer is the client's fault, not a crash.
   const badInput = ['ValidationError', 'CastError', 'MulterError'].includes(err.name)
   const statusCode =

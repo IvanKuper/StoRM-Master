@@ -34,7 +34,7 @@ const OrderListScreen = ({ history }) => {
         <Table striped bordered hover responsive className='table-sm'>
           <thead>
             <tr>
-              <th>ID</th>
+              <th className='d-none d-sm-table-cell'>ID</th>
               <th>USER</th>
               <th>DATE</th>
               <th>TOTAL</th>
@@ -46,7 +46,7 @@ const OrderListScreen = ({ history }) => {
           <tbody>
             {orders.map((order) => (
               <tr key={order._id}>
-                <td>{order._id}</td>
+                <td className='d-none d-sm-table-cell'>{order._id}</td>
                 <td>{order.user && order.user.name}</td>
                 <td>{order.createdAt.substring(0, 10)}</td>
                 <td>${Number(order.totalPrice).toFixed(2)}</td>
@@ -54,14 +54,14 @@ const OrderListScreen = ({ history }) => {
                   {order.isPaid ? (
                     order.paidAt.substring(0, 10)
                   ) : (
-                    <i className='fas fa-times' style={{ color: 'red' }}></i>
+                    <i role='img' aria-label='No' className='fas fa-times' style={{ color: 'red' }}></i>
                   )}
                 </td>
                 <td>
                   {order.isDelivered ? (
                     order.deliveredAt.substring(0, 10)
                   ) : (
-                    <i className='fas fa-times' style={{ color: 'red' }}></i>
+                    <i role='img' aria-label='No' className='fas fa-times' style={{ color: 'red' }}></i>
                   )}
                 </td>
                 <td>

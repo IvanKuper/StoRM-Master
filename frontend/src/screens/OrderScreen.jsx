@@ -21,6 +21,13 @@ const OrderScreen = ({ match, history }) => {
 
   const [sdkReady, setSdkReady] = useState(false)
   const [demoPay, setDemoPay] = useState(false)
+  const [payUnavailable, setPayUnavailable] = useState(false)
+  // A PayPal payment the shop still has to check: the money may be taken
+  // (kept in the browser, so that a reload does not offer to pay again)
+  const paymentKey = `payment-${orderId}`
+  const [payment, setPayment] = useState(() =>
+    JSON.parse(localStorage.getItem(paymentKey))
+  )
 
   const dispatch = useDispatch()
 
@@ -28,15 +35,23 @@ const OrderScreen = ({ match, history }) => {
   const { order, loading, error } = orderDetails
 
   const orderPay = useSelector((state) => state.orderPay)
-  const { loading: loadingPay, success: successPay } = orderPay
+  const {
+    loading: loadingPay,
+    success: successPay,
+    error: errorPay,
+  } = orderPay
 
   const orderDeliver = useSelector((state) => state.orderDeliver)
-  const { loading: loadingDeliver, success: successDeliver } = orderDeliver
+  const {
+    loading: loadingDeliver,
+    success: successDeliver,
+    error: errorDeliver,
+  } = orderDeliver
 
   const userLogin = useSelector((state) => state.userLogin)
   const { userInfo } = userLogin
 
-  if (!loading) {
+  if (!loading && order) {
     //   Calculate prices
     const addDecimals = (num) => {
       return (Math.round(num * 100) / 100).toFixed(2)
@@ -49,7 +64,8 @@ const OrderScreen = ({ match, history }) => {
 
   useEffect(() => {
     if (!userInfo) {
-      history.push('/login')
+      history.push(`/login?redirect=order/${orderId}`)
+      return
     }
 
     const addPayPalScript = async () => {
@@ -73,17 +89,42 @@ const OrderScreen = ({ match, history }) => {
       dispatch({ type: ORDER_PAY_RESET })
       dispatch({ type: ORDER_DELIVER_RESET })
       dispatch(getOrderDetails(orderId))
-    } else if (!order.isPaid) {
+    } else if (order.isPaid) {
+      localStorage.removeItem(paymentKey)
+    } else {
       if (!window.paypal) {
-        addPayPalScript()
+        addPayPalScript().catch(() => setPayUnavailable(true))
       } else {
         setSdkReady(true)
       }
     }
   }, [dispatch, orderId, successPay, successDeliver, order])
 
-  const successPaymentHandler = (paymentResult) => {
-    dispatch(payOrder(orderId, paymentResult))
+  // custom_id ties the payment to this order; the server checks it.
+  const createPayPalOrder = (data, actions) =>
+    actions.order.create({
+      purchase_units: [
+        {
+          custom_id: order._id,
+          amount: { currency_code: 'USD', value: order.totalPrice.toFixed(2) },
+        },
+      ],
+    })
+
+  const checkPayment = async (id) => {
+    // 402: the server asked PayPal and no money was taken
+    const noMoneyTaken = (await dispatch(payOrder(orderId, { id }))) === 402
+    if (noMoneyTaken) localStorage.removeItem(paymentKey)
+    setPayment(noMoneyTaken ? null : { id })
+  }
+
+  // The buyer approved; the server takes the money. The id is saved first, so a lost answer
+  // or a closed tab does not lead to a second payment.
+  const approveHandler = ({ orderID }) => {
+    // Another tab may wait for a check of its own payment: that one first, this one is then not taken
+    const { id } = JSON.parse(localStorage.getItem(paymentKey)) || { id: orderID }
+    localStorage.setItem(paymentKey, JSON.stringify({ id }))
+    return checkPayment(id)
   }
 
   const deliverHandler = () => {
@@ -103,14 +144,17 @@ const OrderScreen = ({ match, history }) => {
             <ListGroup.Item>
               <h2>Shipping</h2>
               <p>
-                <strong>Name: </strong> {order.user.name}
+                <strong>Name: </strong>{' '}
+                {order.user ? order.user.name : 'Deleted user'}
               </p>
+              {order.user && (
+                <p>
+                  <strong>Email: </strong>{' '}
+                  <a href={`mailto:${order.user.email}`}>{order.user.email}</a>
+                </p>
+              )}
               <p>
-                <strong>Email: </strong>{' '}
-                <a href={`mailto:${order.user.email}`}>{order.user.email}</a>
-              </p>
-              <p>
-                <strong>Address:</strong>
+                <strong>Address: </strong>
                 {order.shippingAddress.address}, {order.shippingAddress.city}{' '}
                 {order.shippingAddress.postalCode},{' '}
                 {order.shippingAddress.country}
@@ -146,7 +190,7 @@ const OrderScreen = ({ match, history }) => {
                   {order.orderItems.map((item, index) => (
                     <ListGroup.Item key={index}>
                       <Row>
-                        <Col md={1}>
+                        <Col xs={3} md={1}>
                           <Image
                             src={item.image}
                             alt={item.name}
@@ -160,7 +204,8 @@ const OrderScreen = ({ match, history }) => {
                           </Link>
                         </Col>
                         <Col md={4}>
-                          {item.qty} x ${item.price} = ${item.qty * item.price}
+                          {item.qty} x ${item.price} = $
+                          {(item.qty * item.price).toFixed(2)}
                         </Col>
                       </Row>
                     </ListGroup.Item>
@@ -200,9 +245,10 @@ const OrderScreen = ({ match, history }) => {
                   <Col>${Number(order.totalPrice).toFixed(2)}</Col>
                 </Row>
               </ListGroup.Item>
-              {!order.isPaid && (
+              {!order.isPaid && userInfo && order.user?._id === userInfo._id && (
                 <ListGroup.Item>
                   {loadingPay && <Loader />}
+                  {errorPay && <Message variant='danger'>{errorPay}</Message>}
                   {demoPay ? (
                     <>
                       <p className='small'>
@@ -219,17 +265,43 @@ const OrderScreen = ({ match, history }) => {
                         Pay now (demo)
                       </Button>
                     </>
+                  ) : payment ? (
+                    <>
+                      <p className='small'>
+                        PayPal may already have your payment. Please do not
+                        pay again.
+                      </p>
+                      <Button
+                        type='button'
+                        className='btn btn-block'
+                        disabled={loadingPay}
+                        onClick={() => checkPayment(payment.id)}
+                      >
+                        Check the payment again
+                      </Button>
+                    </>
+                  ) : payUnavailable ? (
+                    <Message variant='danger'>
+                      Payment is not available right now. Your order is saved,
+                      please try again later.
+                    </Message>
                   ) : !sdkReady ? (
                     <Loader />
                   ) : (
-                    <PayPalButton
-                      amount={order.totalPrice}
-                      onSuccess={successPaymentHandler}
-                    />
+                    // Hidden, not removed: PayPal's window still belongs to it
+                    <div className={loadingPay ? 'd-none' : undefined}>
+                      <PayPalButton
+                        createOrder={createPayPalOrder}
+                        onApprove={approveHandler}
+                      />
+                    </div>
                   )}
                 </ListGroup.Item>
               )}
               {loadingDeliver && <Loader />}
+              {errorDeliver && (
+                <Message variant='danger'>{errorDeliver}</Message>
+              )}
               {userInfo &&
                 userInfo.isAdmin &&
                 order.isPaid &&
@@ -252,4 +324,7 @@ const OrderScreen = ({ match, history }) => {
   )
 }
 
-export default OrderScreen
+// A new screen for each order, so one order's payment never shows on another
+const OrderScreenById = (props) => <OrderScreen key={props.match.params.id} {...props} />
+
+export default OrderScreenById

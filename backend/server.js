@@ -18,6 +18,7 @@ import productRoutes from './routes/productRoutes.js'
 import userRoutes from './routes/userRoutes.js'
 import orderRoutes from './routes/orderRoutes.js'
 import uploadRoutes from './routes/uploadRoutes.js'
+import { isPayPalConfigured, isPayPalReady } from './utils/paypal.js'
 
 dotenv.config()
 
@@ -96,14 +97,23 @@ app.use('/api/users', userRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/upload', uploadRoutes)
 
-app.get('/api/config/paypal', (req, res) =>
+app.get('/api/config/paypal', (req, res) => {
+  // With a key missing every payment is refused, so do not show the button and take money.
+  if (isPayPalConfigured() && !isPayPalReady()) {
+    throw new Error('PayPal is not fully set up')
+  }
   res.send(process.env.PAYPAL_CLIENT_ID)
-)
+})
 
 const __dirname = path.resolve()
 app.use('/uploads', express.static(path.join(__dirname, '/uploads')))
 
 if (process.env.NODE_ENV === 'production') {
+  // The build names these files by their content, so a browser may keep them for good.
+  app.use(
+    '/assets',
+    express.static(path.join(__dirname, '/frontend/build/assets'), { immutable: true, maxAge: '1y' })
+  )
   app.use(express.static(path.join(__dirname, '/frontend/build')))
 
   app.get('*', (req, res) =>
