@@ -5,7 +5,10 @@ import Product from '../models/productModel.js'
 import calcPrices from '../utils/calcPrices.js'
 import {
   getPayPalOrder,
+  capturePayPalOrder,
+  checkApprovedOrder,
   checkPayPalOrder,
+  noMoneyHeld,
   isPayPalConfigured,
 } from '../utils/paypal.js'
 
@@ -133,24 +136,44 @@ const getOrderById = asyncHandler(async (req, res) => {
   res.json(order)
 })
 
+const answerAlreadyPaid = (res, order, paymentId) => {
+  // The buyer asks again because the first answer got lost
+  if (paymentId && paymentId === order.paymentResult.id) return res.json(order)
+  // An approved second payment is never taken, but the first may be a payment whose answer got lost.
+  // shortcut: that one is written to the log and refunded by hand; save it on the order if this becomes a real shop.
+  if (isPayPalConfigured() && paymentId) {
+    console.error('Second payment for paid order %s, check in PayPal if it needs a refund: %j', order._id, paymentId)
+  }
+  res.status(400)
+  throw new Error('Order already paid')
+}
+
 // @desc    Update order to paid
 // @route   PUT /api/orders/:id/pay
 // @access  Private (owner)
+// One request at a time for each order: the next one starts when it is known whether the money was taken.
+// shortcut: kept in memory, enough for one server; lock in the database when there are more.
+const paying = new Map()
 const updateOrderToPaid = asyncHandler(async (req, res) => {
+  const key = req.params.id.toLowerCase()
+  const turn = (paying.get(key) || Promise.resolve()).then(() => settlePayment(req, res))
+  const done = turn.catch(() => {})
+  paying.set(key, done)
+  try {
+    await turn
+  } finally {
+    if (paying.get(key) === done) paying.delete(key)
+  }
+})
+
+const settlePayment = async (req, res) => {
   const order = await Order.findById(req.params.id)
 
   if (!order || !order.user.equals(req.user._id)) {
     res.status(404)
     throw new Error('Order not found')
   }
-  if (order.isPaid) {
-    // The buyer asks again because the first answer got lost
-    if (req.body?.id && req.body.id === order.paymentResult.id) {
-      return res.json(order)
-    }
-    res.status(400)
-    throw new Error('Order already paid')
-  }
+  if (order.isPaid) return answerAlreadyPaid(res, order, req.body?.id)
 
   let paymentResult
   if (!isPayPalConfigured()) {
@@ -176,13 +199,23 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
       throw new Error('Payment already used')
     }
 
-    let paypalOrder
+    let paypalOrder, refused
     try {
       paypalOrder = await getPayPalOrder(paypalOrderId)
+      // The money is taken here and not by the browser: only now is it sure that the order still needs it.
+      if (paypalOrder.status === 'APPROVED') {
+        refused = checkApprovedOrder(paypalOrder, order)
+        if (!refused) paypalOrder = await capturePayPalOrder(paypalOrder)
+      }
     } catch (error) {
-      console.error(error)
+      console.error('Payment %s for order %s:', paypalOrderId, order._id, error)
       res.status(502)
       throw new Error('Could not verify the payment with PayPal')
+    }
+    // 402 tells the buyer's page that it may offer to pay again
+    if (noMoneyHeld(paypalOrder)) {
+      res.status(402)
+      throw new Error(refused || 'The payment did not go through. You can try to pay again')
     }
     const problem = checkPayPalOrder(paypalOrder, order)
     if (problem) {
@@ -218,12 +251,11 @@ const updateOrderToPaid = asyncHandler(async (req, res) => {
     throw error
   }
   if (!updatedOrder) {
-    res.status(400)
-    throw new Error('Order already paid')
+    return answerAlreadyPaid(res, await Order.findById(order._id), paymentResult.id)
   }
 
   res.json(updatedOrder)
-})
+}
 
 // @desc    Update order to delivered
 // @route   PUT /api/orders/:id/deliver

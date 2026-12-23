@@ -20,6 +20,7 @@ import {
   ORDER_DELIVER_SUCCESS,
   ORDER_DELIVER_REQUEST,
 } from '../constants/orderConstants'
+import { USER_DETAILS_RESET } from '../constants/userConstants'
 import { logout } from './userActions'
 import { refreshCart } from './cartActions'
 
@@ -52,13 +53,16 @@ export const createOrder = (order) => async (dispatch, getState) => {
     })
     localStorage.removeItem('cartItems')
   } catch (error) {
+    // Without an answer from the shop itself the order may exist; a second one would take the stock twice.
     const message =
       error.response && error.response.data.message
         ? error.response.data.message
-        : error.message
+        : 'The shop did not answer. Your order may have been saved: look under My Orders in your profile before you order again'
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
+    // So that the profile page loads the orders again
+    if (!error.response || !error.response.data.message) dispatch({ type: USER_DETAILS_RESET })
     // A changed price or stock: show the buyer what the shop has now.
     if (error.response && error.response.status !== 401) dispatch(refreshCart())
     dispatch({
@@ -147,6 +151,7 @@ export const payOrder = (orderId, paymentResult) => async (
       type: ORDER_PAY_FAIL,
       payload: message,
     })
+    return error.response && error.response.status
   }
 }
 

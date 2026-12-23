@@ -22,7 +22,7 @@ const OrderScreen = ({ match, history }) => {
   const [sdkReady, setSdkReady] = useState(false)
   const [demoPay, setDemoPay] = useState(false)
   const [payUnavailable, setPayUnavailable] = useState(false)
-  // What PayPal answered: the money is taken, the shop still has to check it
+  // A PayPal payment the shop still has to check: the money may be taken
   // (kept in the browser, so that a reload does not offer to pay again)
   const paymentKey = `payment-${orderId}`
   const [payment, setPayment] = useState(() =>
@@ -111,11 +111,20 @@ const OrderScreen = ({ match, history }) => {
       ],
     })
 
-  const successPaymentHandler = (paymentResult) => {
-    const { id } = paymentResult
+  const checkPayment = async (id) => {
+    // 402: the server asked PayPal and no money was taken
+    const noMoneyTaken = (await dispatch(payOrder(orderId, { id }))) === 402
+    if (noMoneyTaken) localStorage.removeItem(paymentKey)
+    setPayment(noMoneyTaken ? null : { id })
+  }
+
+  // The buyer approved; the server takes the money. The id is saved first, so a lost answer
+  // or a closed tab does not lead to a second payment.
+  const approveHandler = ({ orderID }) => {
+    // Another tab may wait for a check of its own payment: that one first, this one is then not taken
+    const { id } = JSON.parse(localStorage.getItem(paymentKey)) || { id: orderID }
     localStorage.setItem(paymentKey, JSON.stringify({ id }))
-    setPayment({ id })
-    dispatch(payOrder(orderId, { id }))
+    return checkPayment(id)
   }
 
   const deliverHandler = () => {
@@ -236,7 +245,7 @@ const OrderScreen = ({ match, history }) => {
                   <Col>${Number(order.totalPrice).toFixed(2)}</Col>
                 </Row>
               </ListGroup.Item>
-              {!order.isPaid && (
+              {!order.isPaid && userInfo && order.user?._id === userInfo._id && (
                 <ListGroup.Item>
                   {loadingPay && <Loader />}
                   {errorPay && <Message variant='danger'>{errorPay}</Message>}
@@ -259,13 +268,14 @@ const OrderScreen = ({ match, history }) => {
                   ) : payment ? (
                     <>
                       <p className='small'>
-                        PayPal has your payment. Please do not pay again.
+                        PayPal may already have your payment. Please do not
+                        pay again.
                       </p>
                       <Button
                         type='button'
                         className='btn btn-block'
                         disabled={loadingPay}
-                        onClick={() => dispatch(payOrder(orderId, payment))}
+                        onClick={() => checkPayment(payment.id)}
                       >
                         Check the payment again
                       </Button>
@@ -278,10 +288,13 @@ const OrderScreen = ({ match, history }) => {
                   ) : !sdkReady ? (
                     <Loader />
                   ) : (
-                    <PayPalButton
-                      createOrder={createPayPalOrder}
-                      onSuccess={successPaymentHandler}
-                    />
+                    // Hidden, not removed: PayPal's window still belongs to it
+                    <div className={loadingPay ? 'd-none' : undefined}>
+                      <PayPalButton
+                        createOrder={createPayPalOrder}
+                        onApprove={approveHandler}
+                      />
+                    </div>
                   )}
                 </ListGroup.Item>
               )}
@@ -311,4 +324,7 @@ const OrderScreen = ({ match, history }) => {
   )
 }
 
-export default OrderScreen
+// A new screen for each order, so one order's payment never shows on another
+const OrderScreenById = (props) => <OrderScreen key={props.match.params.id} {...props} />
+
+export default OrderScreenById
