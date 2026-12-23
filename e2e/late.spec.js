@@ -316,3 +316,96 @@ test('review: leaving and coming back to the same product still shows it', async
   await expect(page.getByText('Review submitted successfully')).toBeVisible()
   await expect(page.locator('p', { hasText: text })).toBeVisible()
 })
+
+test('order: answered after the buyer left, it is told and listed under My Orders', async ({ page, request }) => {
+  // A short name: the order stays in the admin list, whose width on a phone is tested too
+  const buyer = await join(request, `O${Date.now() % 10000}`)
+  const told = []
+  page.on('dialog', (dialog) => {
+    told.push(dialog.message())
+    return dialog.accept()
+  })
+  await signIn(page, buyer)
+  await page.evaluate(() =>
+    localStorage.setItem('shippingAddress', JSON.stringify({ address: 'a', city: 'b', postalCode: 'c', country: 'd' }))
+  )
+  const profile = async () => {
+    await page.locator('#username').click()
+    await page.locator('a[href="/profile"]').click()
+    await expect(page.getByLabel('Name')).toHaveValue(buyer.name)
+  }
+  await page.goto(`/product/${named('Yoga')._id}`)
+  await profile()
+  await expect(page.locator('tbody tr')).toHaveCount(0)
+  await page.goBack()
+  await page.getByRole('button', { name: 'Add To Cart' }).click()
+  await page.getByRole('button', { name: 'Proceed To Checkout' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  const release = await hold(page, 'POST', '/api/orders')
+  await page.getByRole('button', { name: 'Place Order' }).click()
+  await page.locator('a.navbar-brand').click()
+  await release()
+  expect(told).toEqual(['Your order was placed. It is under My Orders in your profile.'])
+  await profile()
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+})
+
+test('admin: Update pressed twice saves once and says a failure once', async ({ page }) => {
+  await signIn(page, admin)
+  const told = []
+  page.on('dialog', (dialog) => {
+    told.push(dialog.message())
+    return dialog.accept()
+  })
+  for (const [list, path, id] of [
+    ['productlist', 'products', named('Yoga')._id],
+    ['userlist', 'users', bob._id],
+  ]) {
+    let sent = 0
+    await page.goto(`/admin/${list}`)
+    await page.locator('tr', { hasText: id }).locator('.btn:has(.fa-edit)').click()
+    await expect(page.getByLabel('Name')).not.toHaveValue('')
+    await page.route(`**/api/${path}/${id}`, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      sent += 1
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      await route.fulfill({ status: 400, json: { message: 'Not possible' } })
+    })
+    await page.getByRole('button', { name: 'Update' }).dblclick()
+    await expect(page.locator('.alert')).toHaveText(/Not possible/)
+    await page.waitForTimeout(700)
+    expect(sent).toBe(1)
+    expect(told).toEqual([])
+    await expect(page.getByRole('button', { name: 'Update' })).toBeEnabled()
+  }
+})
+
+test('admin: a save that got no answer is not called lost, and goes by the name in the list', async ({ page }) => {
+  await signIn(page, admin)
+  const told = []
+  page.on('dialog', (dialog) => {
+    told.push(dialog.message())
+    return dialog.accept()
+  })
+  for (const [list, path, id, name] of [
+    ['productlist', 'products', named('Yoga')._id, named('Yoga').name],
+    ['userlist', 'users', bob._id, 'Bob'],
+  ]) {
+    await page.goto(`/admin/${list}`)
+    await page.locator('tr', { hasText: id }).locator('.btn:has(.fa-edit)').click()
+    await expect(page.getByLabel('Name')).toHaveValue(name)
+    await page.getByLabel('Name').fill('Renamed')
+    let drop
+    await page.route(`**/api/${path}/${id}`, async (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      await new Promise((resolve) => (drop = resolve))
+      await route.abort()
+    })
+    await page.getByRole('button', { name: 'Update' }).click()
+    await page.getByRole('link', { name: 'Go Back' }).click()
+    await expect(page.locator('tbody')).toBeVisible()
+    drop()
+    await expect.poll(() => told.pop()).toBe(`${name} may not have been saved: Network Error`)
+  }
+})

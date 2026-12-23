@@ -154,6 +154,7 @@ export const updateProduct = (product) => async (dispatch, getState) => {
     type: PRODUCT_UPDATE_REQUEST,
   })
   const pending = getState().productUpdate
+  const { name } = getState().productDetails.product
   try {
     const {
       userLogin: { userInfo },
@@ -188,7 +189,7 @@ export const updateProduct = (product) => async (dispatch, getState) => {
       dispatch(logout())
     }
     // Told by name: the form was left, and another one may be open or being saved
-    if (getState().productUpdate !== pending) return window.alert(`${product.name} was not saved: ${message}`)
+    if (getState().productUpdate !== pending) return window.alert(`${name} ${error.response ? 'was not' : 'may not have been'} saved: ${message}`)
     dispatch({
       type: PRODUCT_UPDATE_FAIL,
       payload: message,
@@ -235,7 +236,7 @@ export const createProductReview = (productId, review) => async (
     if (message === 'Not authorized, token failed') {
       dispatch(logout())
     }
-    if (isLate()) return window.alert(`Your review was not saved: ${message}`)
+    if (isLate()) return window.alert(`Your review ${error.response ? 'was not' : 'may not have been'} saved: ${message}`)
     dispatch({
       type: PRODUCT_CREATE_REVIEW_FAIL,
       payload: message,

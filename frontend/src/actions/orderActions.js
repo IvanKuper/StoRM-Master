@@ -43,6 +43,7 @@ export const createOrder = (order) => async (dispatch, getState) => {
 
     const { data } = await axios.post(`/api/orders`, order, config)
 
+    const hasLeft = !window.location.pathname.startsWith('/placeorder')
     dispatch({
       type: ORDER_CREATE_SUCCESS,
       payload: data,
@@ -53,6 +54,11 @@ export const createOrder = (order) => async (dispatch, getState) => {
       payload: order.orderItems.map((item) => item.product),
     })
     localStorage.setItem('cartItems', JSON.stringify(getState().cart.cartItems))
+    // The page itself opens the order; a buyer who has left it is told here
+    if (hasLeft) {
+      dispatch(listMyOrders())
+      window.alert('Your order was placed. It is under My Orders in your profile.')
+    }
   } catch (error) {
     // Without an answer from the shop itself the order may exist; a second one would take the stock twice.
     const message =

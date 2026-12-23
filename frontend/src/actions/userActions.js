@@ -273,6 +273,7 @@ export const updateUser = (user) => async (dispatch, getState) => {
     type: USER_UPDATE_REQUEST,
   })
   const pending = getState().userUpdate
+  const { name } = getState().userDetails.user
   try {
     const {
       userLogin: { userInfo },
@@ -303,7 +304,7 @@ export const updateUser = (user) => async (dispatch, getState) => {
       dispatch(logout())
     }
     // Told by name: the form was left, and another one may be open or being saved
-    if (getState().userUpdate !== pending) return window.alert(`${user.name} was not saved: ${message}`)
+    if (getState().userUpdate !== pending) return window.alert(`${name} ${error.response ? 'was not' : 'may not have been'} saved: ${message}`)
     dispatch({
       type: USER_UPDATE_FAIL,
       payload: message,

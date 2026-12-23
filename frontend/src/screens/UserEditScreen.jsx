@@ -100,7 +100,7 @@ const UserEditScreen = ({ match, history }) => {
               ></Form.Check>
             </Form.Group>
 
-            <Button type='submit' variant='primary'>
+            <Button type='submit' variant='primary' disabled={loadingUpdate}>
               Update
             </Button>
           </Form>

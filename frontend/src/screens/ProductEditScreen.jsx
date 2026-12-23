@@ -195,7 +195,7 @@ const ProductEditScreen = ({ match, history }) => {
               ></Form.Control>
             </Form.Group>
 
-            <Button type='submit' variant='primary' disabled={uploading}>
+            <Button type='submit' variant='primary' disabled={uploading || loadingUpdate}>
               Update
             </Button>
           </Form>
