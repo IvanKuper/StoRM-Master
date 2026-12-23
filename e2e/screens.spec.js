@@ -104,4 +104,14 @@ test.describe('phone width', () => {
     await expect(row).toContainText('Cotton Yoga Mat')
     await expect.poll(async () => (await row.boundingBox()).height).toBeLessThan(220)
   })
+
+  test('fields have letters of 16 pixels, so an iPhone does not zoom in on a tap', async ({ page }) => {
+    const { products } = await (await page.request.get('/api/products')).json()
+    for (const [path, fields] of [['/register', 5], ['/login', 3], [`/product/${products[0]._id}`, 2]]) {
+      await page.goto(path)
+      await expect(page.locator('.form-control')).toHaveCount(fields)
+      const sizes = await page.locator('.form-control').evaluateAll((all) => all.map((el) => parseFloat(getComputedStyle(el).fontSize)))
+      expect(Math.min(...sizes), path).toBeGreaterThanOrEqual(16)
+    }
+  })
 })
