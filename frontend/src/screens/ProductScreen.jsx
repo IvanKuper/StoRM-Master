@@ -20,7 +20,7 @@ const ProductScreen = ({ history, match }) => {
   const dispatch = useDispatch()
 
   const productDetails = useSelector((state) => state.productDetails)
-  const { loading, error, product } = productDetails
+  const { error, product } = productDetails
   const reviewCount = (product.reviews || []).length
 
   const userLogin = useSelector((state) => state.userLogin)
@@ -68,7 +68,7 @@ const ProductScreen = ({ history, match }) => {
       <Link className='btn btn-light my-3' to='/'>
         Go Back
       </Link>
-      {loading && product._id !== productId ? (
+      {product._id !== productId && !error ? (
         <Loader />
       ) : error ? (
         <Message variant='danger'>{error}</Message>

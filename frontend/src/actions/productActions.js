@@ -54,7 +54,7 @@ export const listProducts = (keyword = '', pageNumber = '') => async (
 }
 
 export const listProductDetails = (id) => async (dispatch, getState) => {
-  dispatch({ type: PRODUCT_DETAILS_REQUEST })
+  dispatch({ type: PRODUCT_DETAILS_REQUEST, payload: id })
   const pending = getState().productDetails
   try {
     const { data } = await axios.get(`/api/products/${id}`)
@@ -207,8 +207,8 @@ export const createProductReview = (productId, review) => async (
   const pending = getState().productReviewCreate
   // Another product was opened meanwhile (coming back to the same one is fine)
   const isLate = () => {
-    const { loading, product } = getState().productDetails
-    return getState().productReviewCreate !== pending && (loading || product._id !== productId)
+    const { loading, requested, product } = getState().productDetails
+    return getState().productReviewCreate !== pending && (loading ? requested : product._id) !== productId
   }
   try {
     const {
