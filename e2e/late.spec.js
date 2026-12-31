@@ -295,6 +295,25 @@ test('review: a slow failure does not disturb the review of the next product', a
   await expect(page.getByText(text)).toBeVisible()
 })
 
+test('review: saved while the same product is still loading again, it is confirmed and shown', async ({ page, request }) => {
+  const text = `Good weight ${Date.now()}`
+  await signIn(page, await join(request, `Nora${Date.now()}`))
+  await page.goto(`/product/${named('Dumbbell')._id}`)
+  await page.getByLabel('Rating').selectOption('5')
+  await page.getByLabel('Comment').fill(text)
+  const save = await hold(page, 'POST', `/api/products/${named('Dumbbell')._id}/reviews`)
+  await page.getByRole('button', { name: 'Submit' }).click()
+  await page.getByRole('link', { name: 'Go Back' }).click()
+  const load = await hold(page, 'GET', `/api/products/${named('Dumbbell')._id}`)
+  await open(page, 'Dumbbell')
+  await expect(page.getByLabel('Comment')).toHaveValue('')
+  await save()
+  await expect(page.getByText('Review submitted successfully')).toBeVisible()
+  await expect(page.locator('p', { hasText: text })).toBeVisible()
+  await load()
+  await expect(page.locator('p', { hasText: text })).toBeVisible()
+})
+
 test('review: leaving and coming back to the same product still shows it', async ({ page, request }) => {
   const text = `Heavy enough ${Date.now()}`
   await signIn(page, await join(request, `Rita${Date.now()}`))
